@@ -1,7 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
-  Check,
   Copy,
   Download,
   Edit3,
@@ -13,7 +11,6 @@ import {
   KeyRound,
   Lock,
   Plus,
-  RefreshCw,
   Search,
   ShieldCheck,
   Star,
@@ -44,12 +41,12 @@ interface VaultViewProps {
 const DEFAULT_PWD_CATEGORIES = [
   'Gmail',
   'Social Media',
-  'Apps',
+  'Applications',
   'Websites',
   'Personal Accounts',
 ];
 
-const DOC_CATEGORIES = [
+const DEFAULT_DOC_CATEGORIES = [
   'Identity',
   'Financial',
   'Legal',
@@ -139,6 +136,7 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
   const [editingDoc, setEditingDoc] = useState<EncryptedDocument | null>(null);
   const [docTitle, setDocTitle] = useState('');
   const [docCategory, setDocCategory] = useState('Personal Note');
+  const [docCustomCategory, setDocCustomCategory] = useState('');
   const [docDate, setDocDate] = useState(todayIsoDate());
   const [docDescription, setDocDescription] = useState('');
   const [docNoteContent, setDocNoteContent] = useState('');
@@ -155,7 +153,6 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
     textContent?: string;
   } | null>(null);
 
-  // Clear decrypted memory whenever vault locks
   useEffect(() => {
     if (!isVaultUnlocked) {
       setDecryptedMap({});
@@ -165,10 +162,8 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
       }
       setPreviewDoc(null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVaultUnlocked]);
+  }, [isVaultUnlocked, previewDoc?.blobUrl]);
 
-  // Decrypt password entries in-memory when unlocked
   useEffect(() => {
     if (!isVaultUnlocked) return;
     let cancelled = false;
@@ -178,7 +173,7 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
         try {
           next[entry.id] = await decryptPasswordEntry(entry);
         } catch {
-          // skip undecryptable
+          // skip
         }
       }
       if (!cancelled) setDecryptedMap(next);
@@ -217,7 +212,6 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
     }, 1000);
   };
 
-  // Vault Gate Handlers
   const handleSetupVault = async (e: React.FormEvent) => {
     e.preventDefault();
     setGateError('');
@@ -274,36 +268,35 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
     }
   };
 
-  // Separate Vault Gate Screen (Required before accessing Password Vault or Document Safe)
   if (!profile) return null;
 
   if (!profile.vaultConfigured) {
     return (
       <div className="max-w-lg mx-auto py-6">
-        <form onSubmit={handleSetupVault} className="rounded-3xl card-surface-gold p-6 sm:p-7 space-y-5">
+        <form onSubmit={handleSetupVault} className="rounded-3xl bg-white border border-[#E5EAF1] p-6 sm:p-7 space-y-5 shadow-xl">
           <div className="flex items-center gap-3">
-            <div className="h-12 w-12 rounded-2xl bg-[#D4AF37]/15 text-[#D4AF37] flex items-center justify-center shrink-0">
+            <div className="h-12 w-12 rounded-2xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
               <KeyRound className="h-6 w-6" />
             </div>
             <div>
-              <h1 className="font-display text-xl font-semibold text-[#F5F5F5]">
+              <h1 className="font-display text-xl font-bold text-[#172033]">
                 Activate Encrypted Vault
               </h1>
-              <p className="text-xs text-[#8A8A94] mt-0.5">
-                Separate Vault Authentication · Client-side AES-256-GCM
+              <p className="text-xs text-[#64748B] mt-0.5">
+                Client-side AES-256-GCM Zero-Knowledge Security
               </p>
             </div>
           </div>
 
-          <p className="text-sm text-[#8A8A94] leading-relaxed">
-            Create a dedicated <span className="text-[#F5F5F5]">Vault Master Password</span>{' '}
-            separate from your Google sign-in. Your passwords and personal documents are encrypted
+          <p className="text-sm text-[#64748B] leading-relaxed">
+            Create a dedicated <span className="text-[#172033] font-semibold">Vault Master Password</span>{' '}
+            separate from your Google sign-in. Your passwords and private documents are encrypted
             locally on your device before saving to Firestore.
           </p>
 
           <div className="space-y-3.5">
             <div>
-              <label className="block text-xs text-[#8A8A94] mb-1">
+              <label className="block text-xs font-semibold text-[#64748B] mb-1">
                 New Vault Master Password *
               </label>
               <input
@@ -312,12 +305,12 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
                 minLength={6}
                 value={vaultPassInput}
                 onChange={(e) => setVaultPassInput(e.target.value)}
-                placeholder="At least 6 characters (strong passphrase recommended)"
-                className="w-full min-h-[46px] rounded-xl bg-[#111114] border border-white/12 px-4 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                placeholder="At least 6 characters"
+                className="w-full min-h-[46px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-4 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
               />
             </div>
             <div>
-              <label className="block text-xs text-[#8A8A94] mb-1">
+              <label className="block text-xs font-semibold text-[#64748B] mb-1">
                 Confirm Vault Master Password *
               </label>
               <input
@@ -326,29 +319,29 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
                 value={vaultConfirmInput}
                 onChange={(e) => setVaultConfirmInput(e.target.value)}
                 placeholder="Re-enter vault password"
-                className="w-full min-h-[46px] rounded-xl bg-[#111114] border border-white/12 px-4 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                className="w-full min-h-[46px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-4 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
               />
             </div>
             <div>
-              <label className="block text-xs text-[#8A8A94] mb-1">
-                Link Account Recovery Key (Optional — enables vault recovery)
+              <label className="block text-xs font-semibold text-[#64748B] mb-1">
+                Link Account Recovery Key (Optional)
               </label>
               <input
                 type="text"
                 value={vaultRecoveryInput}
                 onChange={(e) => setVaultRecoveryInput(e.target.value.toUpperCase())}
                 placeholder="RKZ-XXXX-XXXX-XXXX-XXXX"
-                className="w-full min-h-[46px] rounded-xl bg-[#111114] border border-white/12 px-4 text-sm font-mono-num text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                className="w-full min-h-[46px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-4 text-sm font-mono text-[#172033] focus:border-[#2563EB] focus:outline-none"
               />
             </div>
           </div>
 
-          {gateError && <p className="text-xs text-rose-400">{gateError}</p>}
+          {gateError && <p className="text-xs text-rose-600">{gateError}</p>}
 
           <button
             type="submit"
             disabled={gateBusy}
-            className="w-full min-h-[48px] rounded-xl bg-[#D4AF37] text-sm font-semibold text-[#111114] hover:bg-[#E5C158] disabled:opacity-60 cursor-pointer"
+            className="w-full min-h-[48px] rounded-xl bg-[#2563EB] text-sm font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-60 cursor-pointer shadow-md"
           >
             {gateBusy ? 'Generating AES-256 Key...' : 'Activate Encrypted Vault'}
           </button>
@@ -361,22 +354,21 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
     return (
       <div className="max-w-md mx-auto py-8">
         {!showVaultRecoveryMode ? (
-          <form onSubmit={handleUnlockVault} className="rounded-3xl card-surface-gold p-6 sm:p-7 space-y-5">
+          <form onSubmit={handleUnlockVault} className="rounded-3xl bg-white border border-[#E5EAF1] p-6 sm:p-7 space-y-5 shadow-xl">
             <div className="text-center space-y-2">
-              <div className="mx-auto h-14 w-14 rounded-2xl bg-[#D4AF37]/12 text-[#D4AF37] flex items-center justify-center">
+              <div className="mx-auto h-14 w-14 rounded-2xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center">
                 <Lock className="h-7 w-7" />
               </div>
-              <h1 className="font-display text-xl font-semibold text-[#F5F5F5]">
+              <h1 className="font-display text-xl font-bold text-[#172033]">
                 Vault Authentication Required
               </h1>
-              <p className="text-xs text-[#8A8A94]">
-                Enter your Vault Master Password to decrypt your passwords and private documents in
-                memory.
+              <p className="text-xs text-[#64748B]">
+                Enter your Vault Master Password to decrypt your passwords and private documents.
               </p>
             </div>
 
             <div>
-              <label className="block text-xs text-[#8A8A94] mb-1.5">Vault Master Password</label>
+              <label className="block text-xs font-semibold text-[#64748B] mb-1.5">Vault Master Password</label>
               <input
                 type="password"
                 required
@@ -384,16 +376,16 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
                 value={vaultPassInput}
                 onChange={(e) => setVaultPassInput(e.target.value)}
                 placeholder="Enter Vault Master Password"
-                className="w-full min-h-[48px] rounded-xl bg-[#111114] border border-white/12 px-4 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                className="w-full min-h-[48px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-4 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
               />
             </div>
 
-            {gateError && <p className="text-xs text-rose-400">{gateError}</p>}
+            {gateError && <p className="text-xs text-rose-600">{gateError}</p>}
 
             <button
               type="submit"
               disabled={gateBusy}
-              className="w-full min-h-[48px] rounded-xl bg-[#D4AF37] text-sm font-semibold text-[#111114] hover:bg-[#E5C158] disabled:opacity-60 cursor-pointer"
+              className="w-full min-h-[48px] rounded-xl bg-[#2563EB] text-sm font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-60 cursor-pointer shadow-md"
             >
               {gateBusy ? 'Decrypting Vault Key...' : 'Unlock Vault'}
             </button>
@@ -406,22 +398,22 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
                   setVaultPassInput('');
                   setShowVaultRecoveryMode(true);
                 }}
-                className="w-full text-xs text-[#8A8A94] hover:text-[#D4AF37] py-1 cursor-pointer"
+                className="w-full text-xs text-[#64748B] hover:text-[#2563EB] py-1 cursor-pointer"
               >
                 Forgot Vault Password? Recover with Recovery Key
               </button>
             )}
           </form>
         ) : (
-          <form onSubmit={handleRecoverVault} className="rounded-3xl card-surface-gold p-6 sm:p-7 space-y-5">
+          <form onSubmit={handleRecoverVault} className="rounded-3xl bg-white border border-[#E5EAF1] p-6 sm:p-7 space-y-5 shadow-xl">
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-semibold text-[#F5F5F5]">
+              <h2 className="font-display text-lg font-bold text-[#172033]">
                 Recover Vault Access
               </h2>
               <button
                 type="button"
                 onClick={() => setShowVaultRecoveryMode(false)}
-                className="p-2 text-[#8A8A94] hover:text-[#F5F5F5] cursor-pointer"
+                className="p-2 text-[#64748B] hover:text-[#172033] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -429,18 +421,18 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
 
             <div className="space-y-3.5">
               <div>
-                <label className="block text-xs text-[#8A8A94] mb-1">Account Recovery Key</label>
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">Account Recovery Key</label>
                 <input
                   type="text"
                   required
                   value={vaultRecoveryInput}
                   onChange={(e) => setVaultRecoveryInput(e.target.value.toUpperCase())}
                   placeholder="RKZ-XXXX-XXXX-XXXX-XXXX"
-                  className="w-full min-h-[46px] rounded-xl bg-[#111114] border border-white/12 px-4 text-sm font-mono-num text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[46px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-4 text-sm font-mono text-[#172033] focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#8A8A94] mb-1">
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">
                   New Vault Master Password
                 </label>
                 <input
@@ -450,17 +442,17 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
                   value={vaultPassInput}
                   onChange={(e) => setVaultPassInput(e.target.value)}
                   placeholder="Enter new vault password"
-                  className="w-full min-h-[46px] rounded-xl bg-[#111114] border border-white/12 px-4 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[46px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-4 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
             </div>
 
-            {gateError && <p className="text-xs text-rose-400">{gateError}</p>}
+            {gateError && <p className="text-xs text-rose-600">{gateError}</p>}
 
             <button
               type="submit"
               disabled={gateBusy}
-              className="w-full min-h-[46px] rounded-xl bg-[#D4AF37] text-sm font-semibold text-[#111114] hover:bg-[#E5C158] cursor-pointer"
+              className="w-full min-h-[46px] rounded-xl bg-[#2563EB] text-sm font-semibold text-white hover:bg-[#1D4ED8] cursor-pointer shadow-md"
             >
               {gateBusy ? 'Recovering...' : 'Reset Vault Password & Unlock'}
             </button>
@@ -470,12 +462,17 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
     );
   }
 
-  // Unlocked Vault Categories & Filtering
   const allPwdCategories = useMemo(() => {
     const set = new Set<string>(DEFAULT_PWD_CATEGORIES);
     passwordEntries.forEach((e) => set.add(e.category));
     return ['All', 'Favorites', ...Array.from(set)];
   }, [passwordEntries]);
+
+  const allDocCategories = useMemo(() => {
+    const set = new Set<string>(DEFAULT_DOC_CATEGORIES);
+    documents.forEach((d) => set.add(d.category));
+    return ['All', ...Array.from(set)];
+  }, [documents]);
 
   const filteredPasswords = useMemo(() => {
     const q = pwdSearch.trim().toLowerCase();
@@ -595,12 +592,12 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
     }
   };
 
-  // Document Safe Handlers
   const openAddDocModal = (mode: 'file' | 'note' = 'file') => {
     setEditingDoc(null);
     setDocUploadMode(mode);
     setDocTitle('');
     setDocCategory(mode === 'note' ? 'Personal Note' : 'Identity');
+    setDocCustomCategory('');
     setDocDate(todayIsoDate());
     setDocDescription('');
     setDocNoteContent('');
@@ -612,7 +609,13 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
     const desc = await decryptDocumentDescription(item);
     setEditingDoc(item);
     setDocTitle(item.title);
-    setDocCategory(item.category);
+    if (DEFAULT_DOC_CATEGORIES.includes(item.category)) {
+      setDocCategory(item.category);
+      setDocCustomCategory('');
+    } else {
+      setDocCategory('Custom');
+      setDocCustomCategory(item.category);
+    }
     setDocDate(item.docDate);
     setDocDescription(desc);
     setShowDocModal(true);
@@ -659,12 +662,15 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
       pushToast('error', 'Document title is required.');
       return;
     }
+    const finalCat =
+      docCategory === 'Custom' ? docCustomCategory.trim() || 'Personal Note' : docCategory;
+
     setSaving(true);
     try {
       if (editingDoc) {
         await updateDocumentMetadata(editingDoc.id, {
           title: docTitle.trim(),
-          category: docCategory,
+          category: finalCat,
           docDate,
           description: docDescription,
         });
@@ -677,7 +683,7 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
         const bytes = new TextEncoder().encode(docNoteContent);
         await addEncryptedDocument({
           title: docTitle.trim(),
-          category: docCategory,
+          category: finalCat,
           fileName: `${docTitle.trim().slice(0, 40).replace(/\s+/g, '_')}.txt`,
           mimeType: 'text/plain',
           docDate,
@@ -686,13 +692,13 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
         });
       } else {
         if (!selectedFile) {
-          pushToast('error', 'Please choose a PDF, image, or document file to encrypt.');
+          pushToast('error', 'Please choose a file to encrypt.');
           setSaving(false);
           return;
         }
         await addEncryptedDocument({
           title: docTitle.trim(),
-          category: docCategory,
+          category: finalCat,
           fileName: selectedFile.name,
           mimeType: selectedFile.mimeType,
           docDate,
@@ -752,10 +758,10 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-semibold text-[#F5F5F5]">
+          <h1 className="font-display text-2xl font-bold text-[#172033]">
             {activeSubTab === 'passwords' ? 'Password Vault' : 'Document Safe'}
           </h1>
-          <p className="text-xs text-[#8A8A94] mt-0.5">
+          <p className="text-xs text-[#64748B] mt-0.5">
             AES-256-GCM encrypted on-device · Unlocked in memory only
             {clipboardTimer > 0 ? ` · Clipboard clears in ${clipboardTimer}s` : ''}
           </p>
@@ -765,9 +771,9 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
           <button
             type="button"
             onClick={lockVault}
-            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-white/12 bg-[#1C1C22] px-3.5 text-xs font-medium text-[#F5F5F5] hover:border-[#D4AF37]/40 whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-[#E5EAF1] bg-[#FFFFFF] px-3.5 text-xs font-semibold text-[#172033] hover:border-[#2563EB] whitespace-nowrap cursor-pointer shadow-sm"
           >
-            <Lock className="h-3.5 w-3.5 text-[#D4AF37]" />
+            <Lock className="h-3.5 w-3.5 text-[#2563EB]" />
             Lock Vault
           </button>
           <button
@@ -775,7 +781,7 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
             onClick={() =>
               activeSubTab === 'passwords' ? openAddPasswordModal() : openAddDocModal('file')
             }
-            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-[#D4AF37] px-4 text-xs font-semibold text-[#111114] hover:bg-[#E5C158] whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-xs font-semibold text-white hover:bg-[#1D4ED8] whitespace-nowrap cursor-pointer shadow-md"
           >
             <Plus className="h-4 w-4" />
             {activeSubTab === 'passwords' ? 'Add Login' : 'Add Document'}
@@ -784,14 +790,14 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
       </div>
 
       {/* Sub-tab Switcher */}
-      <div className="inline-flex p-1 rounded-xl bg-[#1C1C22] border border-white/[0.08]">
+      <div className="inline-flex p-1 rounded-xl bg-[#F5F7FA] border border-[#E5EAF1]">
         <button
           type="button"
           onClick={() => onChangeSubTab('passwords')}
           className={`min-h-[40px] px-4 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
             activeSubTab === 'passwords'
-              ? 'bg-[#D4AF37] text-[#111114]'
-              : 'text-[#8A8A94] hover:text-[#F5F5F5]'
+              ? 'bg-[#2563EB] text-white shadow-sm'
+              : 'text-[#64748B] hover:text-[#172033]'
           }`}
         >
           Password Vault ({passwordEntries.length})
@@ -801,8 +807,8 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
           onClick={() => onChangeSubTab('documents')}
           className={`min-h-[40px] px-4 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
             activeSubTab === 'documents'
-              ? 'bg-[#D4AF37] text-[#111114]'
-              : 'text-[#8A8A94] hover:text-[#F5F5F5]'
+              ? 'bg-[#2563EB] text-white shadow-sm'
+              : 'text-[#64748B] hover:text-[#172033]'
           }`}
         >
           Document Safe ({documents.length})
@@ -811,25 +817,23 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
 
       {activeSubTab === 'passwords' ? (
         <div className="space-y-4">
-          {/* Security Rule Notice */}
-          <div className="rounded-xl bg-[#1C1C22] border border-white/[0.08] px-4 py-3 flex items-center gap-2.5 text-xs text-[#8A8A94]">
-            <ShieldCheck className="h-4 w-4 text-[#D4AF37] shrink-0" />
+          <div className="rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-4 py-3 flex items-center gap-2.5 text-xs text-[#64748B]">
+            <ShieldCheck className="h-4 w-4 text-[#2563EB] shrink-0" />
             <span>
               Store Gmail, app, website, and personal account logins. Never store OTPs, ATM PINs,
               or card CVV codes.
             </span>
           </div>
 
-          {/* Search & Categories */}
           <div className="space-y-3">
             <div className="relative">
-              <Search className="h-4 w-4 text-[#8A8A94] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="h-4 w-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={pwdSearch}
                 onChange={(e) => setPwdSearch(e.target.value)}
                 placeholder="Search accounts, emails, usernames, or categories..."
-                className="w-full min-h-[44px] rounded-xl bg-[#1C1C22] border border-white/10 pl-10 pr-4 text-sm text-[#F5F5F5] placeholder:text-[#8A8A94]/70 focus:border-[#D4AF37] focus:outline-none"
+                className="w-full min-h-[44px] rounded-xl bg-white border border-[#E5EAF1] pl-10 pr-4 text-sm text-[#172033] placeholder:text-[#64748B] focus:border-[#2563EB] focus:outline-none shadow-sm"
               />
             </div>
 
@@ -839,10 +843,10 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
                   key={cat}
                   type="button"
                   onClick={() => setPwdCategoryFilter(cat)}
-                  className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                     pwdCategoryFilter === cat
-                      ? 'bg-[#D4AF37]/18 text-[#D4AF37] border border-[#D4AF37]/40'
-                      : 'bg-[#1C1C22] text-[#8A8A94] border border-white/[0.08] hover:text-[#F5F5F5]'
+                      ? 'bg-[#EFF6FF] text-[#2563EB] border border-[#2563EB]/40'
+                      : 'bg-white text-[#64748B] border border-[#E5EAF1] hover:text-[#172033]'
                   }`}
                 >
                   {cat}
@@ -851,19 +855,18 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
             </div>
           </div>
 
-          {/* Entries */}
           {filteredPasswords.length === 0 ? (
-            <div className="rounded-3xl card-surface p-10 text-center space-y-3">
-              <KeyRound className="h-10 w-10 text-[#D4AF37]/60 mx-auto" />
-              <p className="text-base font-medium text-[#F5F5F5]">No saved credentials yet</p>
-              <p className="text-xs text-[#8A8A94] max-w-sm mx-auto">
+            <div className="rounded-3xl bg-white border border-[#E5EAF1] p-10 text-center space-y-3 shadow-sm">
+              <KeyRound className="h-10 w-10 text-[#2563EB]/60 mx-auto" />
+              <p className="text-base font-bold text-[#172033]">No saved credentials yet</p>
+              <p className="text-xs text-[#64748B] max-w-sm mx-auto">
                 Add your Gmail, social media, app, and website logins. Everything is encrypted
                 client-side with AES-256-GCM.
               </p>
               <button
                 type="button"
                 onClick={openAddPasswordModal}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#D4AF37] px-5 py-2.5 text-xs font-semibold text-[#111114] hover:bg-[#E5C158] cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] cursor-pointer shadow-md"
               >
                 <Plus className="h-4 w-4" />
                 Add First Credential
@@ -879,15 +882,15 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
                 return (
                   <div
                     key={entry.id}
-                    className="rounded-2xl card-surface p-5 space-y-3.5 flex flex-col justify-between"
+                    className="rounded-2xl bg-white border border-[#E5EAF1] p-5 space-y-3.5 flex flex-col justify-between shadow-sm hover:shadow-md transition-shadow"
                   >
                     <div className="space-y-3">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <h3 className="text-base font-semibold text-[#F5F5F5] truncate">
+                          <h3 className="text-base font-bold text-[#172033] truncate">
                             {entry.accountName}
                           </h3>
-                          <p className="text-xs text-[#8A8A94]">
+                          <p className="text-xs text-[#64748B]">
                             {entry.category} · Strength: {strength.label}
                           </p>
                         </div>
@@ -897,20 +900,20 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
                             onClick={() => void toggleFavoritePassword(entry)}
                             className={`h-9 w-9 rounded-lg flex items-center justify-center cursor-pointer ${
                               entry.isFavorite
-                                ? 'text-[#D4AF37]'
-                                : 'text-[#8A8A94] hover:text-[#F5F5F5]'
+                                ? 'text-[#C5A34A]'
+                                : 'text-[#64748B] hover:text-[#172033]'
                             }`}
                             aria-label="Toggle favorite"
                           >
                             <Star
                               className="h-4 w-4"
-                              fill={entry.isFavorite ? '#D4AF37' : 'none'}
+                              fill={entry.isFavorite ? '#C5A34A' : 'none'}
                             />
                           </button>
                           <button
                             type="button"
                             onClick={() => openEditPasswordModal(entry)}
-                            className="h-9 w-9 rounded-lg flex items-center justify-center text-[#8A8A94] hover:text-[#F5F5F5] cursor-pointer"
+                            className="h-9 w-9 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#172033] cursor-pointer"
                             aria-label="Edit login"
                           >
                             <Edit3 className="h-4 w-4" />
@@ -918,7 +921,7 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
                           <button
                             type="button"
                             onClick={() => setDeletingPwd(entry)}
-                            className="h-9 w-9 rounded-lg flex items-center justify-center text-[#8A8A94] hover:text-rose-400 cursor-pointer"
+                            className="h-9 w-9 rounded-lg flex items-center justify-center text-[#64748B] hover:text-rose-600 cursor-pointer"
                             aria-label="Delete login"
                           >
                             <Trash2 className="h-4 w-4" />
@@ -927,26 +930,21 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
                       </div>
 
                       {dec ? (
-                        <div className="space-y-2.5 pt-2 border-t border-white/[0.06] text-xs">
+                        <div className="space-y-2.5 pt-2 border-t border-[#E5EAF1] text-xs">
                           {(dec.username || dec.email) && (
                             <div className="flex items-center justify-between gap-2">
                               <div className="min-w-0">
-                                <span className="text-[#8A8A94]">Login ID</span>
-                                <p className="text-sm text-[#F5F5F5] truncate">
+                                <span className="text-[#64748B]">Login ID</span>
+                                <p className="text-sm font-semibold text-[#172033] truncate">
                                   {dec.email || dec.username}
                                 </p>
-                                {dec.username && dec.email && dec.username !== dec.email && (
-                                  <p className="text-[11px] text-[#8A8A94] truncate">
-                                    Username: {dec.username}
-                                  </p>
-                                )}
                               </div>
                               <button
                                 type="button"
                                 onClick={() =>
                                   void copyWithAutoClear(dec.email || dec.username, 'Username')
                                 }
-                                className="min-h-[34px] px-2.5 rounded-lg border border-white/12 text-[#8A8A94] hover:text-[#F5F5F5] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                                className="min-h-[34px] px-2.5 rounded-lg border border-[#E5EAF1] text-[#64748B] hover:text-[#172033] inline-flex items-center gap-1 shrink-0 cursor-pointer"
                               >
                                 <Copy className="h-3.5 w-3.5" />
                                 Copy
@@ -956,8 +954,8 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
 
                           <div className="flex items-center justify-between gap-2">
                             <div className="min-w-0">
-                              <span className="text-[#8A8A94]">Password</span>
-                              <p className="font-mono-num text-sm text-[#F5F5F5] truncate">
+                              <span className="text-[#64748B]">Password</span>
+                              <p className="font-mono-num text-sm font-bold text-[#172033] truncate">
                                 {isRevealed ? dec.password : '••••••••••••'}
                               </p>
                             </div>
@@ -970,7 +968,7 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
                                     [entry.id]: !prev[entry.id],
                                   }))
                                 }
-                                className="h-9 w-9 rounded-lg border border-white/12 flex items-center justify-center text-[#8A8A94] hover:text-[#F5F5F5] cursor-pointer"
+                                className="h-9 w-9 rounded-lg border border-[#E5EAF1] flex items-center justify-center text-[#64748B] hover:text-[#172033] cursor-pointer"
                                 aria-label={isRevealed ? 'Hide password' : 'Show password'}
                               >
                                 {isRevealed ? (
@@ -982,7 +980,7 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
                               <button
                                 type="button"
                                 onClick={() => void copyWithAutoClear(dec.password, 'Password')}
-                                className="min-h-[36px] px-3 rounded-lg bg-[#D4AF37]/15 text-[#D4AF37] font-medium hover:bg-[#D4AF37] hover:text-[#111114] inline-flex items-center gap-1 cursor-pointer"
+                                className="min-h-[36px] px-3 rounded-lg bg-[#EFF6FF] text-[#2563EB] font-semibold hover:bg-[#2563EB] hover:text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
                               >
                                 <Copy className="h-3.5 w-3.5" />
                                 Copy
@@ -999,7 +997,7 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
                               }
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[#D4AF37] hover:underline truncate max-w-full"
+                              className="inline-flex items-center gap-1 text-[#2563EB] hover:underline truncate max-w-full font-medium"
                             >
                               <ExternalLink className="h-3 w-3 shrink-0" />
                               <span className="truncate">{dec.websiteUrl}</span>
@@ -1007,11 +1005,11 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
                           )}
 
                           {dec.notes && (
-                            <p className="text-[11px] text-[#8A8A94] line-clamp-2">{dec.notes}</p>
+                            <p className="text-[11px] text-[#64748B] line-clamp-2">{dec.notes}</p>
                           )}
                         </div>
                       ) : (
-                        <p className="text-xs text-[#8A8A94]">Decrypting...</p>
+                        <p className="text-xs text-[#64748B]">Decrypting...</p>
                       )}
                     </div>
                   </div>
@@ -1025,19 +1023,19 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="relative flex-1">
-              <Search className="h-4 w-4 text-[#8A8A94] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="h-4 w-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={docSearch}
                 onChange={(e) => setDocSearch(e.target.value)}
                 placeholder="Search encrypted PDFs, images, and notes..."
-                className="w-full min-h-[44px] rounded-xl bg-[#1C1C22] border border-white/10 pl-10 pr-4 text-sm text-[#F5F5F5] placeholder:text-[#8A8A94]/70 focus:border-[#D4AF37] focus:outline-none"
+                className="w-full min-h-[44px] rounded-xl bg-white border border-[#E5EAF1] pl-10 pr-4 text-sm text-[#172033] placeholder:text-[#64748B] focus:border-[#2563EB] focus:outline-none shadow-sm"
               />
             </div>
             <button
               type="button"
               onClick={() => openAddDocModal('note')}
-              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-4 text-xs font-semibold text-[#D4AF37] hover:bg-[#D4AF37]/20 whitespace-nowrap cursor-pointer"
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-[#2563EB]/40 bg-[#EFF6FF] px-4 text-xs font-semibold text-[#2563EB] hover:bg-[#2563EB] hover:text-white transition-colors whitespace-nowrap cursor-pointer shadow-sm"
             >
               <FileText className="h-4 w-4" />
               New Secure Note
@@ -1045,15 +1043,15 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            {['All', ...DOC_CATEGORIES].map((cat) => (
+            {allDocCategories.map((cat) => (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setDocCategoryFilter(cat)}
-                className={`min-h-[38px] px-3.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                className={`min-h-[38px] px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                   docCategoryFilter === cat
-                    ? 'bg-[#D4AF37]/18 text-[#D4AF37] border border-[#D4AF37]/40'
-                    : 'bg-[#1C1C22] text-[#8A8A94] border border-white/[0.08] hover:text-[#F5F5F5]'
+                    ? 'bg-[#EFF6FF] text-[#2563EB] border border-[#2563EB]/40'
+                    : 'bg-white text-[#64748B] border border-[#E5EAF1] hover:text-[#172033]'
                 }`}
               >
                 {cat}
@@ -1062,10 +1060,10 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
           </div>
 
           {filteredDocuments.length === 0 ? (
-            <div className="rounded-3xl card-surface p-10 text-center space-y-3">
-              <FolderLock className="h-10 w-10 text-[#D4AF37]/60 mx-auto" />
-              <p className="text-base font-medium text-[#F5F5F5]">No private documents yet</p>
-              <p className="text-xs text-[#8A8A94] max-w-sm mx-auto">
+            <div className="rounded-3xl bg-white border border-[#E5EAF1] p-10 text-center space-y-3 shadow-sm">
+              <FolderLock className="h-10 w-10 text-[#2563EB]/60 mx-auto" />
+              <p className="text-base font-bold text-[#172033]">No private documents yet</p>
+              <p className="text-xs text-[#64748B] max-w-sm mx-auto">
                 Upload PDFs, ID photos, or write encrypted personal notes. Files are encrypted
                 before storage with zero public links.
               </p>
@@ -1073,7 +1071,7 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
                 <button
                   type="button"
                   onClick={() => openAddDocModal('file')}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#D4AF37] px-4 py-2.5 text-xs font-semibold text-[#111114] cursor-pointer"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] cursor-pointer shadow-md"
                 >
                   <Upload className="h-4 w-4" />
                   Upload File
@@ -1081,9 +1079,9 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
                 <button
                   type="button"
                   onClick={() => openAddDocModal('note')}
-                  className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-4 py-2.5 text-xs font-medium text-[#F5F5F5] cursor-pointer"
+                  className="inline-flex items-center gap-2 rounded-xl border border-[#E5EAF1] bg-[#F5F7FA] px-4 py-2.5 text-xs font-semibold text-[#172033] hover:bg-[#EEEEEE] cursor-pointer"
                 >
-                  <FileText className="h-4 w-4 text-[#D4AF37]" />
+                  <FileText className="h-4 w-4 text-[#2563EB]" />
                   Write Note
                 </button>
               </div>
@@ -1093,65 +1091,56 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
               {filteredDocuments.map((item) => (
                 <div
                   key={item.id}
-                  className="rounded-2xl card-surface p-5 flex flex-col justify-between gap-4"
+                  className="rounded-2xl bg-white border border-[#E5EAF1] p-5 flex flex-col justify-between gap-4 shadow-sm hover:shadow-md transition-shadow"
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className="h-11 w-11 rounded-xl bg-[#D4AF37]/12 text-[#D4AF37] flex items-center justify-center shrink-0">
-                        <FileText className="h-5 w-5" />
-                      </div>
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <h3 className="text-base font-semibold text-[#F5F5F5] truncate">
-                          {item.title}
-                        </h3>
-                        <p className="text-xs text-[#8A8A94] truncate">
-                          {item.category} · {formatBytes(item.originalSize)} ·{' '}
-                          {formatDisplayDate(item.docDate)}
+                        <h3 className="text-base font-bold text-[#172033] truncate">{item.title}</h3>
+                        <p className="text-xs text-[#64748B]">
+                          {item.category} · {formatDisplayDate(item.docDate)}
                         </p>
-                        <p className="text-[11px] font-mono-num text-[#8A8A94]/80 truncate mt-0.5">
-                          {item.fileName}
-                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => void openEditDocModal(item)}
+                          className="h-9 w-9 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#172033] cursor-pointer"
+                          aria-label="Edit document"
+                        >
+                          <Edit3 className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeletingDoc(item)}
+                          className="h-9 w-9 rounded-lg flex items-center justify-center text-[#64748B] hover:text-rose-600 cursor-pointer"
+                          aria-label="Delete document"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
                     </div>
+                    <p className="text-xs font-mono text-[#64748B] truncate">
+                      {item.fileName} ({formatBytes(item.originalSize)})
+                    </p>
                   </div>
 
-                  <div className="pt-3 border-t border-white/[0.06] flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void handleOpenDocumentPreview(item)}
-                        className="min-h-[36px] px-3.5 rounded-xl bg-[#D4AF37] text-xs font-semibold text-[#111114] hover:bg-[#E5C158] cursor-pointer"
-                      >
-                        Decrypt & View
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDownloadDecryptedDoc(item)}
-                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-white/12 text-xs text-[#F5F5F5] hover:border-[#D4AF37]/40 cursor-pointer"
-                      >
-                        <Download className="h-3.5 w-3.5 text-[#D4AF37]" />
-                        Download
-                      </button>
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => void openEditDocModal(item)}
-                        className="h-9 w-9 rounded-lg flex items-center justify-center text-[#8A8A94] hover:text-[#F5F5F5] cursor-pointer"
-                        aria-label="Edit document details"
-                      >
-                        <Edit3 className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeletingDoc(item)}
-                        className="h-9 w-9 rounded-lg flex items-center justify-center text-[#8A8A94] hover:text-rose-400 cursor-pointer"
-                        aria-label="Delete document"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
+                  <div className="flex items-center gap-2 pt-2 border-t border-[#E5EAF1]">
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenDocumentPreview(item)}
+                      className="min-h-[38px] px-3.5 rounded-xl bg-[#2563EB] text-xs font-semibold text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer shadow-sm"
+                    >
+                      Decrypt & View
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadDecryptedDoc(item)}
+                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-[#E5EAF1] bg-[#F5F7FA] text-xs font-semibold text-[#172033] hover:bg-[#EEEEEE] cursor-pointer"
+                    >
+                      <Download className="h-3.5 w-3.5 text-[#2563EB]" />
+                      Download
+                    </button>
                   </div>
                 </div>
               ))}
@@ -1162,43 +1151,49 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
 
       {/* Add / Edit Password Modal */}
       {showPwdModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
           <form
             onSubmit={handleSavePassword}
-            className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl card-surface-gold p-6 space-y-4 max-h-[92vh] overflow-y-auto"
+            className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white border border-[#E5EAF1] shadow-2xl p-6 space-y-4 max-h-[92vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-semibold text-[#F5F5F5]">
-                {editingPwdEntry ? 'Edit Encrypted Login' : 'Add Encrypted Login'}
+              <h2 className="font-display text-lg font-bold text-[#172033]">
+                {editingPwdEntry ? 'Edit Login Credential' : 'Add Login Credential'}
               </h2>
               <button
                 type="button"
                 onClick={() => setShowPwdModal(false)}
-                className="p-2 text-[#8A8A94] hover:text-[#F5F5F5] cursor-pointer"
+                className="p-2 rounded-lg text-[#64748B] hover:text-[#172033] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {pwdFormError && (
+              <div className="rounded-2xl bg-rose-50 border border-rose-200 p-3 text-rose-800 text-xs leading-relaxed">
+                {pwdFormError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs text-[#8A8A94] mb-1">Account Name *</label>
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">Account Title *</label>
                 <input
                   type="text"
                   required
                   maxLength={120}
                   value={accName}
                   onChange={(e) => setAccName(e.target.value)}
-                  placeholder="e.g. Personal Gmail"
-                  className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3.5 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                  placeholder="e.g. Personal Gmail, Netflix, HDFC Netbanking"
+                  className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3.5 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#8A8A94] mb-1">Category</label>
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">Category</label>
                 <select
                   value={accCategory}
                   onChange={(e) => setAccCategory(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
                 >
                   {DEFAULT_PWD_CATEGORIES.map((c) => (
                     <option key={c} value={c}>
@@ -1212,67 +1207,55 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
 
             {accCategory === 'Custom' && (
               <div>
-                <label className="block text-xs text-[#8A8A94] mb-1">Custom Category Name</label>
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">Custom Category Name</label>
                 <input
                   type="text"
-                  maxLength={60}
+                  maxLength={40}
                   value={customCategory}
                   onChange={(e) => setCustomCategory(e.target.value)}
-                  placeholder="e.g. Work Tools"
-                  className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3.5 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                  placeholder="e.g. Crypto Wallets, Hosting"
+                  className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3.5 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs text-[#8A8A94] mb-1">Email</label>
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">Email ID</label>
                 <input
                   type="email"
                   value={accEmail}
                   onChange={(e) => setAccEmail(e.target.value)}
-                  placeholder="you@gmail.com"
-                  className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3.5 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                  placeholder="user@gmail.com"
+                  className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3.5 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#8A8A94] mb-1">Username / Account ID</label>
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">Username (Optional)</label>
                 <input
                   type="text"
                   value={accUsername}
                   onChange={(e) => setAccUsername(e.target.value)}
-                  placeholder="username"
-                  className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3.5 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                  placeholder="username123"
+                  className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3.5 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
             </div>
 
-            {/* Password + Generator + Strength Meter */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-xs text-[#8A8A94]">Password *</label>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-[#8A8A94]">Len: {genLength}</span>
-                  <input
-                    type="range"
-                    min={10}
-                    max={28}
-                    value={genLength}
-                    onChange={(e) => setGenLength(Number(e.target.value))}
-                    className="w-16 accent-[#D4AF37]"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAccPassword(generateStrongPassword({ length: genLength }));
-                      setShowModalPwd(true);
-                    }}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-[#D4AF37] hover:underline cursor-pointer"
-                  >
-                    <RefreshCw className="h-3 w-3" />
-                    Generate
-                  </button>
-                </div>
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold text-[#64748B]">Password *</label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const generated = generateStrongPassword({ length: genLength });
+                    setAccPassword(generated);
+                    setShowModalPwd(true);
+                  }}
+                  className="text-xs font-semibold text-[#2563EB] hover:underline cursor-pointer"
+                >
+                  Generate Strong Password
+                </button>
               </div>
               <div className="relative">
                 <input
@@ -1280,86 +1263,82 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
                   required
                   value={accPassword}
                   onChange={(e) => setAccPassword(e.target.value)}
-                  placeholder="Enter or generate strong password"
-                  className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 pl-3.5 pr-11 text-sm font-mono-num text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                  placeholder="Secret password"
+                  className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] pl-3.5 pr-12 text-sm font-mono text-[#172033] focus:border-[#2563EB] focus:outline-none"
                 />
                 <button
                   type="button"
-                  onClick={() => setShowModalPwd((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8A8A94] hover:text-[#F5F5F5] cursor-pointer"
+                  onClick={() => setShowModalPwd((p) => !p)}
+                  className="absolute right-3 top-3 text-[#64748B] hover:text-[#172033]"
                   aria-label="Toggle password visibility"
                 >
                   {showModalPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
+
               {accPassword && (
-                <div className="space-y-1">
-                  <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                <div className="mt-2 space-y-1">
+                  <div className="flex items-center justify-between text-[11px] text-[#64748B]">
+                    <span>Strength: <strong className="text-[#172033]">{pwdStrength.label}</strong></span>
+                    <span>{pwdStrength.percent}%</span>
+                  </div>
+                  <div className="h-1.5 w-full bg-[#E5EAF1] rounded-full overflow-hidden">
                     <div
-                      className={`h-full transition-all ${pwdStrength.colorClass}`}
+                      className={`h-full transition-all duration-300 ${pwdStrength.colorClass}`}
                       style={{ width: `${pwdStrength.percent}%` }}
                     />
                   </div>
-                  <p className="text-[11px] text-[#8A8A94]">
-                    Password strength: <span className="text-[#F5F5F5]">{pwdStrength.label}</span>
-                  </p>
                 </div>
               )}
             </div>
 
             <div>
-              <label className="block text-xs text-[#8A8A94] mb-1">Website URL</label>
+              <label className="block text-xs font-semibold text-[#64748B] mb-1">Website URL (Optional)</label>
               <input
                 type="text"
                 value={accUrl}
                 onChange={(e) => setAccUrl(e.target.value)}
-                placeholder="https://accounts.google.com"
-                className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3.5 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                placeholder="https://example.com"
+                className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3.5 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs text-[#8A8A94] mb-1">Encrypted Notes</label>
+              <label className="block text-xs font-semibold text-[#64748B] mb-1">Notes (Optional)</label>
               <textarea
                 rows={2}
+                maxLength={500}
                 value={accNotes}
                 onChange={(e) => setAccNotes(e.target.value)}
-                placeholder="Security hints (do not store OTP, ATM PIN, or CVV)"
-                className="w-full rounded-xl bg-[#111114] border border-white/12 p-3 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                placeholder="Security questions, backup codes..."
+                className="w-full rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] p-3 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
               />
             </div>
 
-            <label className="flex items-center gap-2 text-xs text-[#F5F5F5] cursor-pointer">
+            <label className="flex items-center gap-2.5 text-xs font-semibold text-[#172033] cursor-pointer pt-1">
               <input
                 type="checkbox"
                 checked={accFavorite}
                 onChange={(e) => setAccFavorite(e.target.checked)}
-                className="h-4 w-4 accent-[#D4AF37]"
+                className="h-4 w-4 rounded border-[#E5EAF1] text-[#2563EB] focus:ring-[#2563EB]"
               />
-              Mark as Favorite
+              <span>Mark as Favorite</span>
             </label>
 
-            {pwdFormError && (
-              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 flex items-start gap-2 text-xs text-rose-300">
-                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                <span>{pwdFormError}</span>
-              </div>
-            )}
-
-            <div className="flex gap-3 pt-1">
+            <div className="flex gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setShowPwdModal(false)}
-                className="flex-1 min-h-[46px] rounded-xl border border-white/12 text-sm text-[#F5F5F5] cursor-pointer"
+                className="flex-1 min-h-[46px] rounded-xl border border-[#E5EAF1] text-xs font-semibold text-[#64748B] hover:text-[#172033] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="flex-[2] min-h-[46px] rounded-xl bg-[#D4AF37] text-sm font-semibold text-[#111114] hover:bg-[#E5C158] cursor-pointer"
+                className="flex-[2] min-h-[46px] rounded-xl bg-[#2563EB] text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-60 cursor-pointer shadow-md"
               >
-                {saving ? 'Encrypting...' : 'Encrypt & Save'}
+                {saving ? 'Encrypting & Saving...' : 'Save Credential'}
               </button>
             </div>
           </form>
@@ -1368,260 +1347,222 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
 
       {/* Add / Edit Document Modal */}
       {showDocModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
           <form
             onSubmit={handleSaveDocument}
-            className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl card-surface-gold p-6 space-y-4 max-h-[92vh] overflow-y-auto"
+            className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white border border-[#E5EAF1] shadow-2xl p-6 space-y-4 max-h-[92vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-semibold text-[#F5F5F5]">
-                {editingDoc ? 'Edit Document Details' : 'Add to Encrypted Document Safe'}
+              <h2 className="font-display text-lg font-bold text-[#172033]">
+                {editingDoc ? 'Edit Document' : docUploadMode === 'note' ? 'New Secure Note' : 'Upload Private Document'}
               </h2>
               <button
                 type="button"
                 onClick={() => setShowDocModal(false)}
-                className="p-2 text-[#8A8A94] hover:text-[#F5F5F5] cursor-pointer"
+                className="p-2 rounded-lg text-[#64748B] hover:text-[#172033] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            {!editingDoc && (
-              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#111114] border border-white/10">
-                <button
-                  type="button"
-                  onClick={() => setDocUploadMode('file')}
-                  className={`min-h-[38px] rounded-lg text-xs font-semibold cursor-pointer ${
-                    docUploadMode === 'file'
-                      ? 'bg-[#D4AF37] text-[#111114]'
-                      : 'text-[#8A8A94]'
-                  }`}
-                >
-                  Upload PDF / Image / File
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDocUploadMode('note')}
-                  className={`min-h-[38px] rounded-lg text-xs font-semibold cursor-pointer ${
-                    docUploadMode === 'note'
-                      ? 'bg-[#D4AF37] text-[#111114]'
-                      : 'text-[#8A8A94]'
-                  }`}
-                >
-                  Encrypted Secure Note
-                </button>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs text-[#8A8A94] mb-1">Title *</label>
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">Document Title *</label>
                 <input
                   type="text"
                   required
-                  maxLength={140}
+                  maxLength={120}
                   value={docTitle}
                   onChange={(e) => setDocTitle(e.target.value)}
-                  placeholder="e.g. Passport Copy"
-                  className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3.5 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                  placeholder="e.g. Passport Copy, Property Deed"
+                  className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3.5 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#8A8A94] mb-1">Category</label>
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">Category</label>
                 <select
                   value={docCategory}
                   onChange={(e) => setDocCategory(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
                 >
-                  {DOC_CATEGORIES.map((c) => (
+                  {DEFAULT_DOC_CATEGORIES.map((c) => (
                     <option key={c} value={c}>
                       {c}
                     </option>
                   ))}
+                  <option value="Custom">Custom Folder / Category...</option>
                 </select>
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs text-[#8A8A94] mb-1">Document Date</label>
-              <input
-                type="date"
-                value={docDate}
-                onChange={(e) => setDocDate(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3.5 text-sm font-mono-num text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
-              />
-            </div>
-
-            {!editingDoc && docUploadMode === 'file' && (
+            {docCategory === 'Custom' && (
               <div>
-                <label className="block text-xs text-[#8A8A94] mb-1">
-                  Select File (PDF, Image, Document — up to 625 KB encrypted) *
-                </label>
-                <label className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#D4AF37]/40 bg-[#111114] p-5 text-center cursor-pointer hover:border-[#D4AF37]">
-                  <Upload className="h-6 w-6 text-[#D4AF37] mb-2" />
-                  <span className="text-xs font-medium text-[#F5F5F5]">
-                    {selectedFile
-                      ? `${selectedFile.name} (${formatBytes(selectedFile.bytes.byteLength)})`
-                      : 'Tap to choose PDF, PNG, JPG, or document'}
-                  </span>
-                  <span className="text-[11px] text-[#8A8A94] mt-1">
-                    Encrypted with AES-256-GCM before upload
-                  </span>
-                  <input
-                    type="file"
-                    accept=".pdf,image/*,.txt,.doc,.docx,.csv"
-                    onChange={handleDocumentFileSelect}
-                    className="hidden"
-                  />
-                </label>
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">Custom Folder / Category Name</label>
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={docCustomCategory}
+                  onChange={(e) => setDocCustomCategory(e.target.value)}
+                  placeholder="e.g. Insurance Policies, Tax Filings"
+                  className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3.5 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
+                />
               </div>
             )}
 
-            {!editingDoc && docUploadMode === 'note' && (
+            <div>
+              <label className="block text-xs font-semibold text-[#64748B] mb-1">Date</label>
+              <input
+                type="date"
+                required
+                value={docDate}
+                onChange={(e) => setDocDate(e.target.value)}
+                className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3 text-sm font-mono-num text-[#172033] focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+
+            {docUploadMode === 'note' ? (
               <div>
-                <label className="block text-xs text-[#8A8A94] mb-1">Encrypted Note Body *</label>
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">Secure Note Content *</label>
                 <textarea
                   rows={5}
                   required
                   value={docNoteContent}
                   onChange={(e) => setDocNoteContent(e.target.value)}
-                  placeholder="Write private records or important details..."
-                  className="w-full rounded-xl bg-[#111114] border border-white/12 p-3 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                  placeholder="Write confidential private notes, recovery codes, or instructions..."
+                  className="w-full rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] p-3 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
-            )}
+            ) : !editingDoc ? (
+              <div>
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">Select File (PDF, Image, Docs ≤ 625 KB)</label>
+                <input
+                  type="file"
+                  onChange={handleDocumentFileSelect}
+                  className="w-full text-xs text-[#64748B] file:mr-4 file:py-2.5 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-[#EFF6FF] file:text-[#2563EB] hover:file:bg-[#2563EB] hover:file:text-white cursor-pointer"
+                />
+                {selectedFile && (
+                  <p className="text-xs text-emerald-600 font-medium mt-1">
+                    Selected: {selectedFile.name} ({formatBytes(selectedFile.bytes.length)})
+                  </p>
+                )}
+              </div>
+            ) : null}
 
             <div>
-              <label className="block text-xs text-[#8A8A94] mb-1">
-                Encrypted Description (Optional)
-              </label>
+              <label className="block text-xs font-semibold text-[#64748B] mb-1">Description (Optional)</label>
               <input
                 type="text"
-                maxLength={500}
+                maxLength={300}
                 value={docDescription}
                 onChange={(e) => setDocDescription(e.target.value)}
-                placeholder="Context or renewal details"
-                className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3.5 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                placeholder="Brief notes about this document..."
+                className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3.5 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
               />
             </div>
 
-            <div className="flex gap-3 pt-1">
+            <div className="flex gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setShowDocModal(false)}
-                className="flex-1 min-h-[46px] rounded-xl border border-white/12 text-sm text-[#F5F5F5] cursor-pointer"
+                className="flex-1 min-h-[46px] rounded-xl border border-[#E5EAF1] text-xs font-semibold text-[#64748B] hover:text-[#172033] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="flex-[2] min-h-[46px] rounded-xl bg-[#D4AF37] text-sm font-semibold text-[#111114] hover:bg-[#E5C158] cursor-pointer"
+                className="flex-[2] min-h-[46px] rounded-xl bg-[#2563EB] text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-60 cursor-pointer shadow-md"
               >
-                {saving ? 'Encrypting...' : editingDoc ? 'Save Changes' : 'Encrypt & Store'}
+                {saving ? 'Encrypting & Saving...' : 'Save Encrypted Document'}
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Decrypted Document Preview Modal */}
+      {/* Document Preview Modal */}
       {previewDoc && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-2xl rounded-3xl card-surface-gold p-6 space-y-4 max-h-[90vh] flex flex-col">
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="font-display text-lg font-semibold text-[#F5F5F5] truncate">
-                  {previewDoc.item.title}
-                </h3>
-                <p className="text-xs text-[#8A8A94] truncate">
-                  {previewDoc.item.fileName} · Decrypted in memory only
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl rounded-3xl bg-white border border-[#E5EAF1] shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#E5EAF1] pb-3">
+              <div>
+                <h3 className="font-display text-lg font-bold text-[#172033]">{previewDoc.item.title}</h3>
+                <p className="text-xs text-[#64748B]">
+                  {previewDoc.item.category} · {previewDoc.item.fileName}
                 </p>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void handleDownloadDecryptedDoc(previewDoc.item)}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#D4AF37] px-3.5 text-xs font-semibold text-[#111114] cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Download
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (previewDoc.blobUrl) URL.revokeObjectURL(previewDoc.blobUrl);
-                    setPreviewDoc(null);
-                  }}
-                  className="p-2 rounded-lg text-[#8A8A94] hover:text-[#F5F5F5] cursor-pointer"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewDoc(null)}
+                className="p-2 rounded-lg text-[#64748B] hover:text-[#172033] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
 
             {previewDoc.description && (
-              <p className="text-xs text-[#8A8A94] rounded-xl bg-[#111114] p-3">
+              <p className="text-xs text-[#64748B] bg-[#F5F7FA] p-3 rounded-xl border border-[#E5EAF1]">
                 {previewDoc.description}
               </p>
             )}
 
-            <div className="flex-1 overflow-auto rounded-2xl bg-[#111114] border border-white/10 p-4 min-h-[260px]">
+            <div className="rounded-2xl bg-[#F5F7FA] border border-[#E5EAF1] p-4 min-h-[220px] flex items-center justify-center overflow-auto max-h-[50vh]">
               {previewDoc.textContent !== undefined ? (
-                <pre className="whitespace-pre-wrap text-sm text-[#F5F5F5] font-sans leading-relaxed">
+                <pre className="text-xs font-mono text-[#172033] whitespace-pre-wrap w-full text-left">
                   {previewDoc.textContent}
                 </pre>
               ) : previewDoc.blobUrl && previewDoc.item.mimeType.startsWith('image/') ? (
                 <img
                   src={previewDoc.blobUrl}
                   alt={previewDoc.item.title}
-                  className="max-h-[55vh] mx-auto rounded-xl object-contain"
+                  className="max-h-[45vh] object-contain rounded-xl shadow-md"
                 />
-              ) : previewDoc.blobUrl && previewDoc.item.mimeType === 'application/pdf' ? (
+              ) : previewDoc.blobUrl ? (
                 <iframe
                   src={previewDoc.blobUrl}
                   title={previewDoc.item.title}
-                  className="w-full h-[55vh] rounded-xl bg-white"
+                  className="w-full h-[45vh] rounded-xl border border-[#E5EAF1]"
                 />
-              ) : (
-                <div className="py-12 text-center space-y-2">
-                  <Check className="h-8 w-8 text-emerald-400 mx-auto" />
-                  <p className="text-sm text-[#F5F5F5]">
-                    File decrypted cleanly in memory. Use Download to open on your device.
-                  </p>
-                </div>
-              )}
+              ) : null}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => void handleDownloadDecryptedDoc(previewDoc.item)}
+                className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-xs font-semibold text-white hover:bg-[#1D4ED8] cursor-pointer shadow-md"
+              >
+                <Download className="h-4 w-4" />
+                Download Decrypted File
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Delete Password Confirmation */}
+      {/* Delete Password Confirmation Modal */}
       {deletingPwd && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-3xl card-surface-gold p-6 space-y-4">
-            <h3 className="font-display text-lg font-semibold text-[#F5F5F5]">
-              Delete Credential?
-            </h3>
-            <p className="text-sm text-[#8A8A94]">
-              Remove <span className="text-[#F5F5F5]">{deletingPwd.accountName}</span> from your
-              encrypted vault?
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white border border-[#E5EAF1] shadow-2xl p-6 space-y-4">
+            <h3 className="font-display text-lg font-bold text-rose-600">Delete Login Credential?</h3>
+            <p className="text-xs text-[#64748B] leading-relaxed">
+              Are you sure you want to delete <span className="text-[#172033] font-semibold">{deletingPwd.accountName}</span>? This action cannot be undone.
             </p>
-            <div className="flex gap-3">
+            <div className="flex gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setDeletingPwd(null)}
-                className="flex-1 min-h-[44px] rounded-xl border border-white/12 text-sm text-[#F5F5F5] cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-xl border border-[#E5EAF1] text-xs font-semibold text-[#64748B] hover:text-[#172033] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  void deletePasswordEntry(deletingPwd.id);
+                onClick={async () => {
+                  await deletePasswordEntry(deletingPwd.id);
                   setDeletingPwd(null);
                 }}
-                className="flex-1 min-h-[44px] rounded-xl bg-rose-500 text-sm font-semibold text-white cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-xl bg-rose-600 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer shadow-md"
               >
                 Delete
               </button>
@@ -1630,32 +1571,29 @@ export const VaultView: React.FC<VaultViewProps> = ({ activeSubTab, onChangeSubT
         </div>
       )}
 
-      {/* Delete Document Confirmation */}
+      {/* Delete Document Confirmation Modal */}
       {deletingDoc && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-3xl card-surface-gold p-6 space-y-4">
-            <h3 className="font-display text-lg font-semibold text-[#F5F5F5]">
-              Delete Document?
-            </h3>
-            <p className="text-sm text-[#8A8A94]">
-              Permanently remove <span className="text-[#F5F5F5]">{deletingDoc.title}</span> from
-              Document Safe?
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white border border-[#E5EAF1] shadow-2xl p-6 space-y-4">
+            <h3 className="font-display text-lg font-bold text-rose-600">Delete Private Document?</h3>
+            <p className="text-xs text-[#64748B] leading-relaxed">
+              Are you sure you want to delete <span className="text-[#172033] font-semibold">{deletingDoc.title}</span>?
             </p>
-            <div className="flex gap-3">
+            <div className="flex gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setDeletingDoc(null)}
-                className="flex-1 min-h-[44px] rounded-xl border border-white/12 text-sm text-[#F5F5F5] cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-xl border border-[#E5EAF1] text-xs font-semibold text-[#64748B] hover:text-[#172033] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  void deleteEncryptedDocument(deletingDoc.id);
+                onClick={async () => {
+                  await deleteEncryptedDocument(deletingDoc.id);
                   setDeletingDoc(null);
                 }}
-                className="flex-1 min-h-[44px] rounded-xl bg-rose-500 text-sm font-semibold text-white cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-xl bg-rose-600 text-xs font-semibold text-white hover:bg-rose-700 cursor-pointer shadow-md"
               >
                 Delete
               </button>

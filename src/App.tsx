@@ -3,10 +3,12 @@ import {
   CreditCard,
   Home,
   KeyRound,
-  Lock,
   ReceiptIndianRupee,
   Settings,
   X,
+  Sparkles,
+  Download,
+  ArrowRight,
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SafeProvider, useSafe } from './context/SafeContext';
@@ -19,13 +21,14 @@ import { DigitalIdView } from './components/DigitalIdView';
 import { SettingsView } from './components/SettingsView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { downloadIdCardPng } from './lib/idCard';
 import type { FinancialRecord, HisaabSubTab, NavTab, VaultSubTab } from './types';
 
 const NAV_ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'hisaab', label: 'Hisaab', icon: ReceiptIndianRupee },
   { id: 'vault', label: 'Vault', icon: KeyRound },
-  { id: 'id', label: 'ID Card', icon: CreditCard },
+  { id: 'id', label: 'My ID', icon: CreditCard },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
@@ -35,8 +38,12 @@ const AppShell: React.FC = () => {
     authReady,
     profileLoading,
     profile,
+    settings,
+    onboardingCardPreview,
+    dismissOnboardingCardPreview,
     toasts,
     dismissToast,
+    activeQrSecret,
   } = useSafe();
 
   const [activeTab, setActiveTab] = useState<NavTab>('home');
@@ -77,12 +84,12 @@ const AppShell: React.FC = () => {
   // Loading Skeleton
   if (!authReady || (firebaseUser && profileLoading)) {
     return (
-      <div className="min-h-screen bg-[#FFFFFF] text-[#171717] flex flex-col items-center justify-center p-6 gap-5">
+      <div className="min-h-screen bg-[#FFFFFF] text-[#172033] flex flex-col items-center justify-center p-6 gap-5">
         <RikzenLogo size={68} animated />
         <div className="space-y-2 text-center">
-          <p className="font-display text-lg font-bold tracking-wider text-[#C9A227]">RIKZEN SAFE</p>
-          <div className="h-1.5 w-40 rounded-full bg-[#E8E8E8] overflow-hidden mx-auto">
-            <div className="h-full w-1/2 rounded-full bg-[#C9A227] animate-pulse" />
+          <p className="font-display text-lg font-bold tracking-wider text-[#2563EB]">RIKZEN SAFE</p>
+          <div className="h-1.5 w-40 rounded-full bg-[#E5EAF1] overflow-hidden mx-auto">
+            <div className="h-full w-1/2 rounded-full bg-[#2563EB] animate-pulse" />
           </div>
         </div>
       </div>
@@ -100,14 +107,14 @@ const AppShell: React.FC = () => {
               ? 'bg-rose-50 border-rose-200 text-rose-800'
               : t.type === 'success'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-white border-[#E8E8E8] text-[#171717]'
+              : 'bg-white border-[#E5EAF1] text-[#172033]'
           }`}
         >
           <span>{t.message}</span>
           <button
             type="button"
             onClick={() => dismissToast(t.id)}
-            className="p-1 text-[#777777] hover:text-[#171717] cursor-pointer"
+            className="p-1 text-[#64748B] hover:text-[#172033] cursor-pointer"
             aria-label="Dismiss notification"
           >
             <X className="h-3.5 w-3.5" />
@@ -128,21 +135,74 @@ const AppShell: React.FC = () => {
     );
   }
 
+  // If newly onboarded, show Digital ID Card preview modal before Dashboard handoff
+  if (onboardingCardPreview) {
+    return (
+      <>
+        <OfflineIndicator />
+        {toastPortal}
+        <div className="min-h-screen bg-[#FFFFFF] text-[#172033] flex flex-col items-center justify-center p-6">
+          <div className="w-full max-w-md rounded-3xl bg-white border border-[#E5EAF1] shadow-2xl p-7 space-y-6 text-center animate-fade-up">
+            <div className="flex h-14 w-14 mx-auto items-center justify-center rounded-2xl bg-[#EFF6FF] text-[#2563EB] border border-[#2563EB]/30">
+              <Sparkles className="h-7 w-7" />
+            </div>
+            <div>
+              <h2 className="font-display text-xl font-bold text-[#172033]">Digital ID Card Ready</h2>
+              <p className="text-xs text-[#64748B] mt-1">
+                Your sovereign RIKZEN SAFE ID Card has been generated successfully.
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#F5F7FA] border border-[#E5EAF1] space-y-1.5">
+              <div className="font-mono text-sm font-bold text-[#C5A34A]">{onboardingCardPreview.rikzenId}</div>
+              <div className="text-xs text-[#64748B]">
+                Cardholder: <span className="text-[#172033] font-semibold">{onboardingCardPreview.fullName}</span>
+              </div>
+            </div>
+
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  void downloadIdCardPng(onboardingCardPreview, 'front', activeQrSecret);
+                }}
+                className="flex-1 min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] text-xs font-semibold text-[#172033] hover:bg-[#EEEEEE] cursor-pointer"
+              >
+                <Download className="h-4 w-4 text-[#2563EB]" />
+                Download PNG
+              </button>
+              <button
+                type="button"
+                onClick={dismissOnboardingCardPreview}
+                className="flex-1 min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-[#2563EB] text-xs font-semibold text-white hover:bg-[#1D4ED8] cursor-pointer shadow-md"
+              >
+                <span>Open Dashboard</span>
+                <ArrowRight className="h-4 w-4 text-white" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  const isCompact = settings?.uiDensity === 'compact';
+
   return (
-    <div className="min-h-screen bg-[#FFFFFF] text-[#171717] flex">
+    <div className="min-h-screen bg-[#FFFFFF] text-[#172033] flex">
       <OfflineIndicator />
       {toastPortal}
 
       {/* Desktop Left Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-[#E8E8E8] bg-[#F7F8FA] px-4 py-6 justify-between">
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-[#E5EAF1] bg-[#F5F7FA] px-4 py-6 justify-between">
         <div className="space-y-8">
           <div className="flex items-center gap-3 px-2">
             <RikzenLogo size={36} />
             <div className="min-w-0">
-              <p className="font-display text-base font-bold tracking-wider text-[#171717] whitespace-nowrap">
+              <p className="font-display text-base font-bold tracking-wider text-[#172033] whitespace-nowrap">
                 RIKZEN SAFE
               </p>
-              <p className="text-[11px] font-mono font-semibold text-[#C9A227] truncate">
+              <p className="text-[11px] font-mono font-semibold text-[#C5A34A] truncate">
                 {profile.rikzenId}
               </p>
             </div>
@@ -159,11 +219,11 @@ const AppShell: React.FC = () => {
                   onClick={() => setActiveTab(item.id)}
                   className={`w-full min-h-[46px] flex items-center gap-3 px-3.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
                     isActive
-                      ? 'bg-[#171717] text-white shadow-md'
-                      : 'text-[#777777] hover:text-[#171717] hover:bg-white'
+                      ? 'bg-[#2563EB] text-white shadow-md shadow-blue-500/20'
+                      : 'text-[#64748B] hover:text-[#172033] hover:bg-white'
                   }`}
                 >
-                  <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-[#C9A227]' : ''}`} />
+                  <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : ''}`} />
                   <span>{item.label}</span>
                 </button>
               );
@@ -171,7 +231,7 @@ const AppShell: React.FC = () => {
           </nav>
         </div>
 
-        <div className="space-y-3 pt-4 border-t border-[#E8E8E8]">
+        <div className="space-y-3 pt-4 border-t border-[#E5EAF1]">
           <PWAInstallButton />
         </div>
       </aside>
@@ -179,10 +239,10 @@ const AppShell: React.FC = () => {
       {/* Main Content Shell */}
       <div className="flex-1 lg:pl-64 flex flex-col min-h-screen">
         {/* Compact Mobile / Tablet Sticky Header */}
-        <header className="sticky top-0 z-30 h-14 bg-white/90 backdrop-blur-md border-b border-[#E8E8E8] px-4 sm:px-6 flex items-center justify-between gap-4 lg:hidden">
+        <header className="sticky top-0 z-30 h-14 bg-white/90 backdrop-blur-md border-b border-[#E5EAF1] px-4 sm:px-6 flex items-center justify-between gap-4 lg:hidden">
           <div className="flex items-center gap-2.5 min-w-0">
             <RikzenLogo size={28} />
-            <span className="font-display text-sm font-bold tracking-wider text-[#171717] whitespace-nowrap">
+            <span className="font-display text-sm font-bold tracking-wider text-[#172033] whitespace-nowrap">
               RIKZEN SAFE
             </span>
           </div>
@@ -193,7 +253,7 @@ const AppShell: React.FC = () => {
         </header>
 
         {/* Active View Canvas */}
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-7 pb-24 lg:pb-10">
+        <main className={`flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 ${isCompact ? 'pt-3 pb-20 lg:pb-8' : 'pt-5 sm:pt-7 pb-24 lg:pb-10'}`}>
           {activeTab === 'home' && (
             <DashboardView
               onNavigate={setActiveTab}
@@ -219,10 +279,10 @@ const AppShell: React.FC = () => {
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation Bar (5 Primary Destinations) */}
+      {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile Bottom Navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E8E8E8] pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.06)]"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E5EAF1] pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.06)]"
       >
         <div className="grid grid-cols-5 h-16 max-w-lg mx-auto">
           {NAV_ITEMS.map((item) => {
@@ -234,10 +294,10 @@ const AppShell: React.FC = () => {
                 type="button"
                 onClick={() => setActiveTab(item.id)}
                 className={`flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-                  isActive ? 'text-[#171717] font-bold' : 'text-[#777777] hover:text-[#171717]'
+                  isActive ? 'text-[#2563EB] font-bold' : 'text-[#64748B] hover:text-[#172033]'
                 }`}
               >
-                <Icon className={`h-5 w-5 ${isActive ? 'text-[#C9A227]' : ''}`} />
+                <Icon className={`h-5 w-5 ${isActive ? 'text-[#2563EB]' : ''}`} />
                 <span className="text-[10px] tracking-tight">{item.label}</span>
               </button>
             );

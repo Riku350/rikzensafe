@@ -13,6 +13,7 @@ import {
   Trash2,
   User,
   X,
+  MessageCircle,
 } from 'lucide-react';
 import { useSafe } from '../context/SafeContext';
 import {
@@ -24,6 +25,7 @@ import {
   getEffectiveStatus,
   roundCurrency,
   todayIsoDate,
+  buildWhatsAppReminderUrl,
 } from '../lib/finance';
 import { compressImageToDataUrl } from '../lib/imageUtils';
 import type {
@@ -72,7 +74,7 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
   const [showFormModal, setShowFormModal] = useState(false);
   const [editingRecord, setEditingRecord] = useState<FinancialRecord | null>(null);
   const [payingRecord, setPayingRecord] = useState<FinancialRecord | null>(null);
-  const [historyRecord, setHistoryRecord] = useState<FinancialRecord | null>(null);
+  const [detailRecord, setDetailRecord] = useState<FinancialRecord | null>(null);
   const [deletingRecord, setDeletingRecord] = useState<FinancialRecord | null>(null);
   const [lastReceipt, setLastReceipt] = useState<{
     payment: PaymentRecord;
@@ -336,27 +338,28 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
     try {
       await deleteFinancialRecord(deletingRecord.id);
       setDeletingRecord(null);
+      setDetailRecord(null);
     } finally {
       setSaving(false);
     }
   };
 
-  const recordPayments = useMemo(() => {
-    if (!historyRecord) return [];
-    return payments.filter((p) => p.recordId === historyRecord.id);
-  }, [payments, historyRecord]);
+  const detailPayments = useMemo(() => {
+    if (!detailRecord) return [];
+    return payments.filter((p) => p.recordId === detailRecord.id);
+  }, [payments, detailRecord]);
 
   return (
     <div className="space-y-6 pb-8">
-      {/* Header + Segmented Manager Switch */}
+      {/* Header + Segmented Switch */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-semibold text-[#F5F5F5]">
+          <h1 className="font-display text-2xl font-bold text-[#172033]">
             {activeSubTab === 'interest' ? 'Interest Manager' : 'Udhar Manager'}
           </h1>
-          <p className="text-xs text-[#8A8A94] mt-0.5">
+          <p className="text-xs text-[#64748B] mt-0.5">
             {activeSubTab === 'interest'
-              ? 'Original principal is always preserved separately from accrued interest.'
+              ? 'Original principal is preserved separately from accrued interest.'
               : 'Track interest-free lending, borrowing, partial repayments, and receipts.'}
           </p>
         </div>
@@ -371,15 +374,15 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
                 `RIKZEN-${activeSubTab}-ledger-${todayIsoDate()}.csv`
               )
             }
-            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-white/12 bg-[#1C1C22] px-3.5 text-xs font-medium text-[#F5F5F5] hover:border-[#D4AF37]/40 whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-[#E5EAF1] bg-[#FFFFFF] px-3.5 text-xs font-semibold text-[#172033] hover:border-[#2563EB] whitespace-nowrap cursor-pointer shadow-sm"
           >
-            <Download className="h-3.5 w-3.5 text-[#D4AF37]" />
+            <Download className="h-3.5 w-3.5 text-[#2563EB]" />
             Export CSV
           </button>
           <button
             type="button"
             onClick={() => openAddModal(activeSubTab)}
-            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-[#D4AF37] px-4 text-xs font-semibold text-[#111114] hover:bg-[#E5C158] whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-xs font-semibold text-white hover:bg-[#1D4ED8] whitespace-nowrap cursor-pointer shadow-md"
           >
             <Plus className="h-4 w-4" />
             {activeSubTab === 'interest' ? 'Add Interest' : 'Add Udhar'}
@@ -388,14 +391,14 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
       </div>
 
       {/* Segmented Tabs */}
-      <div className="inline-flex p-1 rounded-xl bg-[#1C1C22] border border-white/[0.08]">
+      <div className="inline-flex p-1 rounded-xl bg-[#F5F7FA] border border-[#E5EAF1]">
         <button
           type="button"
           onClick={() => onChangeSubTab('interest')}
           className={`min-h-[40px] px-4 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
             activeSubTab === 'interest'
-              ? 'bg-[#D4AF37] text-[#111114]'
-              : 'text-[#8A8A94] hover:text-[#F5F5F5]'
+              ? 'bg-[#2563EB] text-white shadow-sm'
+              : 'text-[#64748B] hover:text-[#172033]'
           }`}
         >
           Interest Manager
@@ -405,8 +408,8 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
           onClick={() => onChangeSubTab('udhar')}
           className={`min-h-[40px] px-4 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
             activeSubTab === 'udhar'
-              ? 'bg-[#D4AF37] text-[#111114]'
-              : 'text-[#8A8A94] hover:text-[#F5F5F5]'
+              ? 'bg-[#2563EB] text-white shadow-sm'
+              : 'text-[#64748B] hover:text-[#172033]'
           }`}
         >
           Udhar Manager
@@ -415,47 +418,47 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
 
       {/* Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="rounded-2xl card-surface p-4">
-          <p className="text-xs text-[#8A8A94]">Original Principal</p>
-          <p className="font-mono-num text-lg font-semibold text-[#F5F5F5] mt-1">
+        <div className="rounded-2xl bg-white border border-[#E5EAF1] p-4 shadow-sm">
+          <p className="text-xs text-[#64748B]">Original Principal</p>
+          <p className="font-mono-num text-lg font-bold text-[#172033] mt-1">
             {formatCurrency(subTabStats.totalPrincipal, sym)}
           </p>
         </div>
-        <div className="rounded-2xl card-surface p-4">
-          <p className="text-xs text-[#8A8A94]">Remaining Principal</p>
-          <p className="font-mono-num text-lg font-semibold text-[#D4AF37] mt-1">
+        <div className="rounded-2xl bg-white border border-[#E5EAF1] p-4 shadow-sm">
+          <p className="text-xs text-[#64748B]">Remaining Principal</p>
+          <p className="font-mono-num text-lg font-bold text-[#2563EB] mt-1">
             {formatCurrency(subTabStats.totalRemainingPrincipal, sym)}
           </p>
         </div>
         {activeSubTab === 'interest' ? (
           <>
-            <div className="rounded-2xl card-surface p-4">
-              <p className="text-xs text-[#8A8A94]">Accrued Interest</p>
-              <p className="font-mono-num text-lg font-semibold text-[#F5F5F5] mt-1">
+            <div className="rounded-2xl bg-white border border-[#E5EAF1] p-4 shadow-sm">
+              <p className="text-xs text-[#64748B]">Accrued Interest</p>
+              <p className="font-mono-num text-lg font-bold text-[#C5A34A] mt-1">
                 {formatCurrency(subTabStats.totalAccruedInterest, sym)}
               </p>
             </div>
-            <div className="rounded-2xl card-surface p-4">
-              <p className="text-xs text-[#8A8A94]">Unpaid Interest</p>
-              <p className="font-mono-num text-lg font-semibold text-amber-400 mt-1">
+            <div className="rounded-2xl bg-white border border-[#E5EAF1] p-4 shadow-sm">
+              <p className="text-xs text-[#64748B]">Unpaid Interest</p>
+              <p className="font-mono-num text-lg font-bold text-amber-600 mt-1">
                 {formatCurrency(subTabStats.totalRemainingInterest, sym)}
               </p>
             </div>
           </>
         ) : (
           <>
-            <div className="rounded-2xl card-surface p-4">
-              <p className="text-xs text-[#8A8A94]">Total Paid</p>
-              <p className="font-mono-num text-lg font-semibold text-emerald-400 mt-1">
+            <div className="rounded-2xl bg-white border border-[#E5EAF1] p-4 shadow-sm">
+              <p className="text-xs text-[#64748B]">Total Paid</p>
+              <p className="font-mono-num text-lg font-bold text-[#16A34A] mt-1">
                 {formatCurrency(
                   Math.max(0, subTabStats.totalPrincipal - subTabStats.totalRemainingPrincipal),
                   sym
                 )}
               </p>
             </div>
-            <div className="rounded-2xl card-surface p-4">
-              <p className="text-xs text-[#8A8A94]">Total Records</p>
-              <p className="font-mono-num text-lg font-semibold text-[#F5F5F5] mt-1">
+            <div className="rounded-2xl bg-white border border-[#E5EAF1] p-4 shadow-sm">
+              <p className="text-xs text-[#64748B]">Total Records</p>
+              <p className="font-mono-num text-lg font-bold text-[#172033] mt-1">
                 {subTabStats.count}
               </p>
             </div>
@@ -466,13 +469,13 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
       {/* Search & Filters */}
       <div className="flex flex-col md:flex-row gap-3">
         <div className="relative flex-1">
-          <Search className="h-4 w-4 text-[#8A8A94] absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="h-4 w-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search by person name, mobile number, or notes..."
-            className="w-full min-h-[44px] rounded-xl bg-[#1C1C22] border border-white/10 pl-10 pr-4 text-sm text-[#F5F5F5] placeholder:text-[#8A8A94]/70 focus:border-[#D4AF37] focus:outline-none"
+            className="w-full min-h-[44px] rounded-xl bg-white border border-[#E5EAF1] pl-10 pr-4 text-sm text-[#172033] placeholder:text-[#64748B] focus:border-[#2563EB] focus:outline-none shadow-sm"
           />
         </div>
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
@@ -481,10 +484,10 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
               key={f}
               type="button"
               onClick={() => setStatusFilter(f)}
-              className={`min-h-[40px] px-3.5 rounded-xl text-xs font-medium capitalize whitespace-nowrap transition-colors cursor-pointer ${
+              className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold capitalize whitespace-nowrap transition-colors cursor-pointer ${
                 statusFilter === f
-                  ? 'bg-[#D4AF37]/18 text-[#D4AF37] border border-[#D4AF37]/40'
-                  : 'bg-[#1C1C22] text-[#8A8A94] border border-white/[0.08] hover:text-[#F5F5F5]'
+                  ? 'bg-[#EFF6FF] text-[#2563EB] border border-[#2563EB]/40'
+                  : 'bg-white text-[#64748B] border border-[#E5EAF1] hover:text-[#172033]'
               }`}
             >
               {f}
@@ -494,7 +497,7 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
             value={directionFilter}
             onChange={(e) => setDirectionFilter(e.target.value as 'all' | 'lent' | 'borrowed')}
             aria-label="Filter by lending or borrowing"
-            className="min-h-[40px] rounded-xl bg-[#1C1C22] border border-white/[0.08] px-3 text-xs text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+            className="min-h-[40px] rounded-xl bg-white border border-[#E5EAF1] px-3 text-xs text-[#172033] focus:border-[#2563EB] focus:outline-none shadow-sm"
           >
             <option value="all">Lent & Borrowed</option>
             <option value="lent">Lent Only</option>
@@ -505,19 +508,19 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
 
       {/* Records List */}
       {filteredRecords.length === 0 ? (
-        <div className="rounded-3xl card-surface p-10 text-center space-y-3">
-          <ReceiptIndianRupee className="h-10 w-10 text-[#D4AF37]/60 mx-auto" />
-          <p className="text-base font-medium text-[#F5F5F5]">
+        <div className="rounded-3xl bg-white border border-[#E5EAF1] p-10 text-center space-y-3 shadow-sm">
+          <ReceiptIndianRupee className="h-10 w-10 text-[#2563EB]/60 mx-auto" />
+          <p className="text-base font-bold text-[#172033]">
             No {activeSubTab === 'interest' ? 'interest' : 'udhar'} records found
           </p>
-          <p className="text-xs text-[#8A8A94] max-w-sm mx-auto">
+          <p className="text-xs text-[#64748B] max-w-sm mx-auto">
             Create a new record to accurately track principal, interest accrual, partial repayments,
             and downloadable PDF receipts.
           </p>
           <button
             type="button"
             onClick={() => openAddModal(activeSubTab)}
-            className="mt-2 inline-flex items-center gap-2 rounded-xl bg-[#D4AF37] px-5 py-2.5 text-xs font-semibold text-[#111114] hover:bg-[#E5C158] cursor-pointer"
+            className="mt-2 inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] cursor-pointer shadow-md"
           >
             <Plus className="h-4 w-4" />
             Add First {activeSubTab === 'interest' ? 'Interest' : 'Udhar'} Record
@@ -529,23 +532,25 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
             const countPayments = payments.filter((p) => p.recordId === record.id).length;
             const statusTextColor =
               effStatus === 'paid'
-                ? 'text-emerald-400'
+                ? 'text-[#16A34A]'
                 : effStatus === 'overdue'
-                ? 'text-rose-400'
+                ? 'text-rose-600'
                 : effStatus === 'partial'
-                ? 'text-amber-400'
-                : 'text-[#D4AF37]';
+                ? 'text-amber-600'
+                : 'text-[#2563EB]';
+
+            const whatsappUrl = buildWhatsAppReminderUrl(record, calc, sym);
 
             return (
               <div
                 key={record.id}
-                className="rounded-2xl card-surface p-5 space-y-4 flex flex-col justify-between"
+                className="rounded-2xl bg-white border border-[#E5EAF1] p-5 space-y-4 flex flex-col justify-between shadow-sm hover:shadow-md transition-shadow"
               >
                 <div className="space-y-4">
                   {/* Top Row */}
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="h-11 w-11 rounded-xl border border-white/10 bg-[#111114] flex items-center justify-center overflow-hidden shrink-0">
+                      <div className="h-11 w-11 rounded-xl border border-[#E5EAF1] bg-[#F5F7FA] flex items-center justify-center overflow-hidden shrink-0">
                         {record.personPhoto ? (
                           <img
                             src={record.personPhoto}
@@ -553,54 +558,54 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
                             className="h-full w-full object-cover"
                           />
                         ) : (
-                          <span className="font-display text-base font-semibold text-[#D4AF37]">
+                          <span className="font-display text-base font-bold text-[#2563EB]">
                             {record.personName.charAt(0).toUpperCase()}
                           </span>
                         )}
                       </div>
                       <div className="min-w-0">
-                        <h3 className="text-base font-semibold text-[#F5F5F5] truncate">
+                        <h3 className="text-sm sm:text-base font-bold text-[#172033] truncate">
                           {record.personName}
                         </h3>
-                        <p className="text-xs text-[#8A8A94] truncate">
+                        <p className="text-xs text-[#64748B] truncate">
                           {record.mobile || 'No mobile'} ·{' '}
                           <span
                             className={
-                              record.direction === 'lent' ? 'text-emerald-400' : 'text-rose-400'
+                              record.direction === 'lent' ? 'text-[#16A34A]' : 'text-rose-600'
                             }
                           >
                             {record.direction === 'lent' ? 'Money Lent' : 'Money Borrowed'}
                           </span>{' '}
-                          · <span className={`font-medium capitalize ${statusTextColor}`}>{effStatus}</span>
+                          · <span className={`font-semibold capitalize ${statusTextColor}`}>{effStatus}</span>
                         </p>
                       </div>
                     </div>
 
                     <div className="text-right shrink-0">
-                      <p className="text-[11px] text-[#8A8A94]">Total Due</p>
-                      <p className="font-mono-num text-lg font-semibold text-[#D4AF37]">
+                      <p className="text-[11px] text-[#64748B]">Total Due</p>
+                      <p className="font-mono-num text-base sm:text-lg font-bold text-[#2563EB]">
                         {formatCurrency(calc.totalOutstanding, sym)}
                       </p>
                     </div>
                   </div>
 
                   {/* Separate Principal & Interest Grid */}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-3 border-t border-white/[0.06] text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-3 border-t border-[#E5EAF1] text-xs">
                     <div>
-                      <p className="text-[#8A8A94]">Original Principal</p>
-                      <p className="font-mono-num text-sm font-semibold text-[#F5F5F5] mt-0.5">
+                      <p className="text-[#64748B]">Original Principal</p>
+                      <p className="font-mono-num text-sm font-bold text-[#172033] mt-0.5">
                         {formatCurrency(calc.originalPrincipal, sym)}
                       </p>
                     </div>
                     <div>
-                      <p className="text-[#8A8A94]">Remaining Principal</p>
-                      <p className="font-mono-num text-sm font-semibold text-[#F5F5F5] mt-0.5">
+                      <p className="text-[#64748B]">Remaining Principal</p>
+                      <p className="font-mono-num text-sm font-bold text-[#172033] mt-0.5">
                         {formatCurrency(calc.remainingPrincipal, sym)}
                       </p>
                     </div>
                     <div>
-                      <p className="text-[#8A8A94]">Principal Repaid</p>
-                      <p className="font-mono-num text-sm font-semibold text-emerald-400 mt-0.5">
+                      <p className="text-[#64748B]">Principal Repaid</p>
+                      <p className="font-mono-num text-sm font-bold text-[#16A34A] mt-0.5">
                         {formatCurrency(calc.principalRepaid, sym)}
                       </p>
                     </div>
@@ -608,20 +613,20 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
                     {record.recordType === 'interest' && (
                       <>
                         <div>
-                          <p className="text-[#8A8A94]">Accrued Interest</p>
-                          <p className="font-mono-num text-sm font-semibold text-[#D4AF37] mt-0.5">
+                          <p className="text-[#64748B]">Accrued Interest</p>
+                          <p className="font-mono-num text-sm font-bold text-[#C5A34A] mt-0.5">
                             {formatCurrency(calc.accruedInterest, sym)}
                           </p>
                         </div>
                         <div>
-                          <p className="text-[#8A8A94]">Interest Paid</p>
-                          <p className="font-mono-num text-sm font-semibold text-emerald-400 mt-0.5">
+                          <p className="text-[#64748B]">Interest Paid</p>
+                          <p className="font-mono-num text-sm font-bold text-[#16A34A] mt-0.5">
                             {formatCurrency(calc.interestPaid, sym)}
                           </p>
                         </div>
                         <div>
-                          <p className="text-[#8A8A94]">Interest Due</p>
-                          <p className="font-mono-num text-sm font-semibold text-amber-400 mt-0.5">
+                          <p className="text-[#64748B]">Interest Due</p>
+                          <p className="font-mono-num text-sm font-bold amber-600 mt-0.5 text-amber-600">
                             {formatCurrency(calc.remainingInterest, sym)}
                           </p>
                         </div>
@@ -630,43 +635,51 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
                   </div>
 
                   {/* Calculation Explanation & Dates */}
-                  <div className="space-y-1.5 text-xs text-[#8A8A94]">
+                  <div className="space-y-1.5 text-xs text-[#64748B]">
                     <p>
                       Start {formatDisplayDate(record.startDate)} ·{' '}
                       {record.dueDate ? `Due ${formatDisplayDate(record.dueDate)}` : 'Open-ended'}
                     </p>
                     {record.recordType === 'interest' && (
-                      <p className="flex items-start gap-1.5 text-[11px] text-[#8A8A94]">
-                        <Info className="h-3.5 w-3.5 text-[#D4AF37] shrink-0 mt-0.5" />
+                      <p className="flex items-start gap-1.5 text-[11px] text-[#64748B]">
+                        <Info className="h-3.5 w-3.5 text-[#2563EB] shrink-0 mt-0.5" />
                         <span>{calc.formulaSummary}</span>
                       </p>
-                    )}
-                    {record.notes && (
-                      <p className="text-[11px] text-[#F5F5F5]/80 line-clamp-2">{record.notes}</p>
                     )}
                   </div>
                 </div>
 
                 {/* Actions Footer */}
-                <div className="pt-3 border-t border-white/[0.06] flex items-center justify-between gap-2 flex-wrap">
+                <div className="pt-3 border-t border-[#E5EAF1] flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2">
                     {effStatus !== 'paid' && (
                       <button
                         type="button"
                         onClick={() => openPaymentModal(record)}
-                        className="min-h-[38px] px-3.5 rounded-xl bg-[#D4AF37] text-xs font-semibold text-[#111114] hover:bg-[#E5C158] transition-colors cursor-pointer"
+                        className="min-h-[38px] px-3.5 rounded-xl bg-[#2563EB] text-xs font-semibold text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer shadow-sm"
                       >
                         Record Payment
                       </button>
                     )}
                     <button
                       type="button"
-                      onClick={() => setHistoryRecord(record)}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-white/12 text-xs font-medium text-[#F5F5F5] hover:border-[#D4AF37]/40 cursor-pointer"
+                      onClick={() => setDetailRecord(record)}
+                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-[#E5EAF1] bg-[#F5F7FA] text-xs font-semibold text-[#172033] hover:border-[#2563EB] cursor-pointer"
                     >
-                      <History className="h-3.5 w-3.5 text-[#D4AF37]" />
-                      Receipts ({countPayments})
+                      <History className="h-3.5 w-3.5 text-[#2563EB]" />
+                      Details ({countPayments})
                     </button>
+                    {whatsappUrl && (
+                      <a
+                        href={whatsappUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[38px] w-9 h-9 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 flex items-center justify-center hover:bg-emerald-100 transition-colors cursor-pointer"
+                        title="Send WhatsApp Reminder"
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                      </a>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1">
@@ -674,7 +687,7 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
                       <button
                         type="button"
                         onClick={() => openEditModal(record)}
-                        className="h-9 w-9 rounded-lg flex items-center justify-center text-[#8A8A94] hover:text-[#F5F5F5] hover:bg-white/5 cursor-pointer"
+                        className="h-9 w-9 rounded-lg flex items-center justify-center text-[#64748B] hover:text-[#172033] hover:bg-[#F5F7FA] cursor-pointer"
                         aria-label="Edit record"
                       >
                         <Edit3 className="h-4 w-4" />
@@ -683,7 +696,7 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setDeletingRecord(record)}
-                      className="h-9 w-9 rounded-lg flex items-center justify-center text-[#8A8A94] hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+                      className="h-9 w-9 rounded-lg flex items-center justify-center text-[#64748B] hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                       aria-label="Delete record"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -698,27 +711,27 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
 
       {/* Add / Edit Record Modal */}
       {showFormModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
           <form
             onSubmit={handleSaveRecord}
-            className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl card-surface-gold p-6 space-y-4 max-h-[92vh] overflow-y-auto"
+            className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white border border-[#E5EAF1] shadow-2xl p-6 space-y-4 max-h-[92vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-semibold text-[#F5F5F5]">
+              <h2 className="font-display text-lg font-bold text-[#172033]">
                 {editingRecord ? 'Edit' : 'Add'}{' '}
                 {formType === 'interest' ? 'Interest Record' : 'Udhar Record'}
               </h2>
               <button
                 type="button"
                 onClick={() => setShowFormModal(false)}
-                className="p-2 rounded-lg text-[#8A8A94] hover:text-[#F5F5F5] cursor-pointer"
+                className="p-2 rounded-lg text-[#64748B] hover:text-[#172033] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             {/* Lent vs Borrowed */}
-            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#111114] border border-white/10">
+            <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#F5F7FA] border border-[#E5EAF1]">
               {(['lent', 'borrowed'] as FinancialDirection[]).map((dir) => (
                 <button
                   key={dir}
@@ -726,8 +739,8 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
                   onClick={() => setDirection(dir)}
                   className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     direction === dir
-                      ? 'bg-[#D4AF37] text-[#111114]'
-                      : 'text-[#8A8A94] hover:text-[#F5F5F5]'
+                      ? 'bg-[#2563EB] text-white shadow-sm'
+                      : 'text-[#64748B] hover:text-[#172033]'
                   }`}
                 >
                   {dir === 'lent' ? 'Money Lent (Given)' : 'Money Borrowed (Taken)'}
@@ -735,40 +748,38 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
               ))}
             </div>
 
-            {/* Optional Person Photo for Udhar */}
-            {formType === 'udhar' && (
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => photoInputRef.current?.click()}
-                  className="relative h-14 w-14 rounded-xl border border-[#D4AF37]/40 bg-[#111114] flex items-center justify-center overflow-hidden shrink-0 cursor-pointer"
-                >
-                  {personPhoto ? (
-                    <img src={personPhoto} alt="Person" className="h-full w-full object-cover" />
-                  ) : (
-                    <User className="h-6 w-6 text-[#8A8A94]" />
-                  )}
-                  <span className="absolute bottom-0.5 right-0.5 h-5 w-5 rounded-md bg-[#D4AF37] text-[#111114] flex items-center justify-center">
-                    <Camera className="h-3 w-3" />
-                  </span>
-                </button>
-                <input
-                  ref={photoInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handlePersonPhotoChange}
-                  className="hidden"
-                />
-                <div className="text-xs text-[#8A8A94]">
-                  <p className="text-[#F5F5F5] font-medium">Person Photo (Optional)</p>
-                  <p>Upload a photo for quick identification.</p>
-                </div>
+            {/* Optional Person Photo */}
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                className="relative h-14 w-14 rounded-xl border border-[#E5EAF1] bg-[#F5F7FA] flex items-center justify-center overflow-hidden shrink-0 cursor-pointer"
+              >
+                {personPhoto ? (
+                  <img src={personPhoto} alt="Person" className="h-full w-full object-cover" />
+                ) : (
+                  <User className="h-6 w-6 text-[#64748B]" />
+                )}
+                <span className="absolute bottom-0.5 right-0.5 h-5 w-5 rounded-md bg-[#2563EB] text-white flex items-center justify-center shadow">
+                  <Camera className="h-3 w-3" />
+                </span>
+              </button>
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handlePersonPhotoChange}
+                className="hidden"
+              />
+              <div className="text-xs text-[#64748B]">
+                <p className="text-[#172033] font-semibold">Person Photo (Optional)</p>
+                <p>Upload a photo for quick identification.</p>
               </div>
-            )}
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs text-[#8A8A94] mb-1">Person Name *</label>
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">Person Name *</label>
                 <input
                   type="text"
                   required
@@ -776,25 +787,25 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
                   value={personName}
                   onChange={(e) => setPersonName(e.target.value)}
                   placeholder="e.g. Rajesh Sharma"
-                  className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3.5 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3.5 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#8A8A94] mb-1">Mobile Number</label>
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">Mobile Number</label>
                 <input
                   type="tel"
                   maxLength={24}
                   value={mobile}
                   onChange={(e) => setMobile(e.target.value)}
                   placeholder="+91 98765 43210"
-                  className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3.5 text-sm font-mono-num text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3.5 text-sm font-mono-num text-[#172033] focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs text-[#8A8A94] mb-1">
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">
                   Principal Amount ({sym}) *
                 </label>
                 <input
@@ -806,18 +817,13 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
                   value={principalAmount}
                   onChange={(e) => setPrincipalAmount(e.target.value)}
                   placeholder="25000"
-                  className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3.5 text-sm font-mono-num text-[#F5F5F5] disabled:opacity-50 focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3.5 text-sm font-mono-num text-[#172033] disabled:opacity-50 focus:border-[#2563EB] focus:outline-none"
                 />
-                {editingRecord && editingRecord.totalRepaid > 0 && (
-                  <p className="text-[11px] text-[#8A8A94] mt-1">
-                    Original principal is locked once repayments exist.
-                  </p>
-                )}
               </div>
 
               {formType === 'interest' && (
                 <div>
-                  <label className="block text-xs text-[#8A8A94] mb-1">Interest Rate (%) *</label>
+                  <label className="block text-xs font-semibold text-[#64748B] mb-1">Interest Rate (%) *</label>
                   <input
                     type="number"
                     step="0.05"
@@ -827,7 +833,7 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
                     value={interestRate}
                     onChange={(e) => setInterestRate(e.target.value)}
                     placeholder="2"
-                    className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3.5 text-sm font-mono-num text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                    className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3.5 text-sm font-mono-num text-[#172033] focus:border-[#2563EB] focus:outline-none"
                   />
                 </div>
               )}
@@ -836,22 +842,22 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
             {formType === 'interest' && (
               <div className="grid grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs text-[#8A8A94] mb-1">Rate Period</label>
+                  <label className="block text-xs font-semibold text-[#64748B] mb-1">Rate Period</label>
                   <select
                     value={ratePeriod}
                     onChange={(e) => setRatePeriod(e.target.value as RatePeriod)}
-                    className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                    className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
                   >
                     <option value="monthly">Monthly (% per month)</option>
                     <option value="annual">Annual (% per year)</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs text-[#8A8A94] mb-1">Calculation Method</label>
+                  <label className="block text-xs font-semibold text-[#64748B] mb-1">Calculation Method</label>
                   <select
                     value={calcMethod}
                     onChange={(e) => setCalcMethod(e.target.value as InterestCalcMethod)}
-                    className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                    className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
                   >
                     <option value="simple">Simple Interest</option>
                     <option value="compound">Compound Interest</option>
@@ -862,35 +868,35 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
 
             <div className="grid grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-xs text-[#8A8A94] mb-1">Start Date *</label>
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">Start Date *</label>
                 <input
                   type="date"
                   required
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3 text-sm font-mono-num text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3 text-sm font-mono-num text-[#172033] focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#8A8A94] mb-1">Due Date (Optional)</label>
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">Due Date (Optional)</label>
                 <input
                   type="date"
                   value={dueDate}
                   onChange={(e) => setDueDate(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3 text-sm font-mono-num text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                  className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3 text-sm font-mono-num text-[#172033] focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs text-[#8A8A94] mb-1">Notes</label>
+              <label className="block text-xs font-semibold text-[#64748B] mb-1">Notes</label>
               <textarea
                 rows={2}
                 maxLength={1000}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Agreement terms, collateral, or payment reminders..."
-                className="w-full rounded-xl bg-[#111114] border border-white/12 p-3 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                className="w-full rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] p-3 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
               />
             </div>
 
@@ -898,14 +904,14 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowFormModal(false)}
-                className="flex-1 min-h-[46px] rounded-xl border border-white/12 text-sm font-medium text-[#F5F5F5] hover:bg-white/5 cursor-pointer"
+                className="flex-1 min-h-[46px] rounded-xl border border-[#E5EAF1] text-sm font-semibold text-[#64748B] hover:text-[#172033] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="flex-[2] min-h-[46px] rounded-xl bg-[#D4AF37] text-sm font-semibold text-[#111114] hover:bg-[#E5C158] disabled:opacity-60 cursor-pointer"
+                className="flex-[2] min-h-[46px] rounded-xl bg-[#2563EB] text-sm font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-60 cursor-pointer shadow-md"
               >
                 {saving ? 'Saving...' : editingRecord ? 'Save Changes' : 'Save Record'}
               </button>
@@ -917,54 +923,52 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
       {/* Record Payment Modal */}
       {payingRecord && (() => {
         const calc = calculateRecordFinancials(payingRecord);
-        const totalEntered = roundCurrency((Number(payPrincipal) || 0) + (Number(payInterest) || 0));
         return (
-          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
             <form
               onSubmit={handleSavePayment}
-              className="w-full max-w-md rounded-t-3xl sm:rounded-3xl card-surface-gold p-6 space-y-4 max-h-[92vh] overflow-y-auto"
+              className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white border border-[#E5EAF1] shadow-2xl p-6 space-y-4 max-h-[92vh] overflow-y-auto"
             >
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="font-display text-lg font-semibold text-[#F5F5F5]">
+                  <h2 className="font-display text-lg font-bold text-[#172033]">
                     Record Payment
                   </h2>
-                  <p className="text-xs text-[#8A8A94]">{payingRecord.personName}</p>
+                  <p className="text-xs text-[#64748B]">{payingRecord.personName}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setPayingRecord(null)}
-                  className="p-2 rounded-lg text-[#8A8A94] hover:text-[#F5F5F5] cursor-pointer"
+                  className="p-2 rounded-lg text-[#64748B] hover:text-[#172033] cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              <div className="rounded-xl bg-[#111114] border border-white/10 p-3.5 grid grid-cols-2 gap-2 text-xs">
+              <div className="rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] p-3.5 grid grid-cols-2 gap-2 text-xs">
                 <div>
-                  <span className="text-[#8A8A94]">Remaining Principal</span>
-                  <p className="font-mono-num text-sm font-semibold text-[#F5F5F5]">
+                  <span className="text-[#64748B]">Remaining Principal</span>
+                  <p className="font-mono-num text-sm font-bold text-[#172033]">
                     {formatCurrency(calc.remainingPrincipal, sym)}
                   </p>
                 </div>
                 {payingRecord.recordType === 'interest' ? (
                   <div>
-                    <span className="text-[#8A8A94]">Unpaid Interest</span>
-                    <p className="font-mono-num text-sm font-semibold text-[#D4AF37]">
+                    <span className="text-[#64748B]">Unpaid Interest</span>
+                    <p className="font-mono-num text-sm font-bold text-[#C5A34A]">
                       {formatCurrency(calc.remainingInterest, sym)}
                     </p>
                   </div>
                 ) : (
                   <div>
-                    <span className="text-[#8A8A94]">Original Amount</span>
-                    <p className="font-mono-num text-sm font-semibold text-[#8A8A94]">
+                    <span className="text-[#64748B]">Original Amount</span>
+                    <p className="font-mono-num text-sm font-bold text-[#64748B]">
                       {formatCurrency(calc.originalPrincipal, sym)}
                     </p>
                   </div>
                 )}
               </div>
 
-              {/* Quick allocation presets */}
               <div className="flex items-center gap-2 flex-wrap">
                 {payingRecord.recordType === 'interest' && calc.remainingInterest > 0 && (
                   <button
@@ -974,7 +978,7 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
                       setPayInterest(String(calc.remainingInterest));
                       setMarkSettled(false);
                     }}
-                    className="px-3 py-1.5 rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 text-xs font-medium text-[#D4AF37] cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg border border-[#2563EB]/40 bg-[#EFF6FF] text-xs font-semibold text-[#2563EB] cursor-pointer"
                   >
                     Mark Interest Paid
                   </button>
@@ -986,7 +990,7 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
                     setPayInterest(String(calc.remainingInterest));
                     setMarkSettled(true);
                   }}
-                  className="px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-xs font-medium text-emerald-300 cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-50 text-xs font-semibold text-emerald-700 cursor-pointer"
                 >
                   Full Settlement ({formatCurrency(calc.totalOutstanding, sym)})
                 </button>
@@ -994,7 +998,7 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs text-[#8A8A94] mb-1">
+                  <label className="block text-xs font-semibold text-[#64748B] mb-1">
                     Principal Portion ({sym})
                   </label>
                   <input
@@ -1003,12 +1007,12 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
                     min="0"
                     value={payPrincipal}
                     onChange={(e) => setPayPrincipal(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3.5 text-sm font-mono-num text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                    className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3.5 text-sm font-mono-num text-[#172033] focus:border-[#2563EB] focus:outline-none"
                   />
                 </div>
                 {payingRecord.recordType === 'interest' && (
                   <div>
-                    <label className="block text-xs text-[#8A8A94] mb-1">
+                    <label className="block text-xs font-semibold text-[#64748B] mb-1">
                       Interest Portion ({sym})
                     </label>
                     <input
@@ -1017,7 +1021,7 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
                       min="0"
                       value={payInterest}
                       onChange={(e) => setPayInterest(e.target.value)}
-                      className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3.5 text-sm font-mono-num text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                      className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3.5 text-sm font-mono-num text-[#172033] focus:border-[#2563EB] focus:outline-none"
                     />
                   </div>
                 )}
@@ -1025,23 +1029,23 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs text-[#8A8A94] mb-1">Payment Date</label>
+                  <label className="block text-xs font-semibold text-[#64748B] mb-1">Payment Date</label>
                   <input
                     type="date"
                     required
                     value={payDate}
                     onChange={(e) => setPayDate(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3 text-sm font-mono-num text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                    className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3 text-sm font-mono-num text-[#172033] focus:border-[#2563EB] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-[#8A8A94] mb-1">Method</label>
+                  <label className="block text-xs font-semibold text-[#64748B] mb-1">Method</label>
                   <select
                     value={payMethod}
                     onChange={(e) =>
                       setPayMethod(e.target.value as 'cash' | 'upi' | 'bank' | 'other')
                     }
-                    className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                    className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none uppercase"
                   >
                     <option value="upi">UPI</option>
                     <option value="cash">Cash</option>
@@ -1052,73 +1056,218 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs text-[#8A8A94] mb-1">Receipt Notes</label>
+                <label className="block text-xs font-semibold text-[#64748B] mb-1">Notes / Remarks</label>
                 <input
                   type="text"
                   maxLength={500}
                   value={payNotes}
                   onChange={(e) => setPayNotes(e.target.value)}
-                  placeholder="Optional transaction reference or note"
-                  className="w-full min-h-[44px] rounded-xl bg-[#111114] border border-white/12 px-3.5 text-sm text-[#F5F5F5] focus:border-[#D4AF37] focus:outline-none"
+                  placeholder="Reference number or receipt notes..."
+                  className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3.5 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
                 />
               </div>
 
-              <div className="rounded-xl bg-[#D4AF37]/10 border border-[#D4AF37]/30 px-4 py-2.5 flex items-center justify-between text-xs">
-                <span className="text-[#8A8A94]">Total Payment</span>
-                <span className="font-mono-num text-base font-semibold text-[#D4AF37]">
-                  {formatCurrency(totalEntered, sym)}
-                </span>
-              </div>
+              <label className="flex items-center gap-2.5 text-xs text-[#172033] cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={markSettled}
+                  onChange={(e) => setMarkSettled(e.target.checked)}
+                  className="h-4 w-4 rounded border-[#E5EAF1] text-[#2563EB] focus:ring-[#2563EB]"
+                />
+                <span>Mark record as fully settled (Paid)</span>
+              </label>
 
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full min-h-[48px] rounded-xl bg-[#D4AF37] text-sm font-semibold text-[#111114] hover:bg-[#E5C158] disabled:opacity-60 cursor-pointer"
-              >
-                {saving ? 'Recording Payment...' : 'Confirm & Generate Receipt'}
-              </button>
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPayingRecord(null)}
+                  className="flex-1 min-h-[46px] rounded-xl border border-[#E5EAF1] text-xs font-semibold text-[#64748B] hover:text-[#172033] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="flex-[2] min-h-[46px] rounded-xl bg-[#2563EB] text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-60 cursor-pointer shadow-md"
+                >
+                  {saving ? 'Recording...' : 'Save Payment Receipt'}
+                </button>
+              </div>
             </form>
           </div>
         );
       })()}
 
-      {/* Payment Receipt Ready Modal */}
+      {/* Transaction Detail Drawer / Modal */}
+      {detailRecord && (() => {
+        const calc = calculateRecordFinancials(detailRecord);
+        const effStatus = getEffectiveStatus(detailRecord, calc);
+        const whatsappUrl = buildWhatsAppReminderUrl(detailRecord, calc, sym);
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl bg-white border border-[#E5EAF1] shadow-2xl p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+              <div className="flex items-center justify-between border-b border-[#E5EAF1] pb-3">
+                <div>
+                  <h2 className="font-display text-lg font-bold text-[#172033]">
+                    Transaction Details
+                  </h2>
+                  <p className="text-xs text-[#64748B]">
+                    {detailRecord.personName} · {detailRecord.recordType.toUpperCase()}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailRecord(null)}
+                  className="p-2 rounded-lg text-[#64748B] hover:text-[#172033] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Overview grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs bg-[#F5F7FA] p-4 rounded-2xl border border-[#E5EAF1]">
+                <div>
+                  <span className="text-[#64748B]">Total Outstanding</span>
+                  <p className="font-mono-num text-sm font-bold text-[#2563EB] mt-0.5">
+                    {formatCurrency(calc.totalOutstanding, sym)}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[#64748B]">Original Principal</span>
+                  <p className="font-mono-num text-sm font-bold text-[#172033] mt-0.5">
+                    {formatCurrency(calc.originalPrincipal, sym)}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[#64748B]">Status</span>
+                  <p className="font-semibold capitalize text-[#172033] mt-0.5">{effStatus}</p>
+                </div>
+                {detailRecord.recordType === 'interest' && (
+                  <>
+                    <div>
+                      <span className="text-[#64748B]">Interest Rate</span>
+                      <p className="font-mono-num text-sm font-bold text-[#C5A34A] mt-0.5">
+                        {detailRecord.interestRate}% ({detailRecord.ratePeriod})
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B]">Accrued Interest</span>
+                      <p className="font-mono-num text-sm font-bold text-[#C5A34A] mt-0.5">
+                        {formatCurrency(calc.accruedInterest, sym)}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[#64748B]">Method</span>
+                      <p className="font-semibold capitalize text-[#172033] mt-0.5">{calcMethod}</p>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {whatsappUrl && (
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full min-h-[44px] rounded-xl bg-emerald-600 text-white font-semibold text-xs flex items-center justify-center gap-2 hover:bg-emerald-700 transition-colors shadow-sm"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  Send WhatsApp Reminder ({detailRecord.mobile})
+                </a>
+              )}
+
+              {/* Payment History Receipts Timeline */}
+              <div className="space-y-3 pt-2">
+                <h3 className="text-xs font-bold text-[#172033] uppercase tracking-wider">
+                  Payment History ({detailPayments.length})
+                </h3>
+
+                {detailPayments.length === 0 ? (
+                  <p className="text-xs text-[#64748B] py-3 text-center bg-[#F5F7FA] rounded-xl border border-[#E5EAF1]">
+                    No payments recorded yet.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#E5EAF1] max-h-48 overflow-y-auto pr-1">
+                    {detailPayments.map((p) => (
+                      <div key={p.id} className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-xs">
+                        <div>
+                          <p className="font-semibold text-[#172033]">
+                            {formatCurrency(p.amount, sym)} · {p.paymentMethod.toUpperCase()}
+                          </p>
+                          <p className="text-[11px] text-[#64748B]">
+                            {formatDisplayDate(p.paymentDate)} · {p.receiptNumber}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => downloadPaymentReceiptPdf(p, detailRecord, profile, sym)}
+                          className="min-h-[34px] px-3 rounded-xl border border-[#E5EAF1] bg-[#F5F7FA] text-xs font-semibold text-[#2563EB] hover:bg-[#EFF6FF] cursor-pointer inline-flex items-center gap-1.5"
+                        >
+                          <FileDown className="h-3.5 w-3.5" />
+                          Receipt
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={() => setDetailRecord(null)}
+                  className="w-full min-h-[44px] rounded-xl bg-[#2563EB] text-xs font-semibold text-white hover:bg-[#1D4ED8] cursor-pointer shadow-md"
+                >
+                  Close Details
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Success Receipt Modal */}
       {lastReceipt && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-3xl card-surface-gold p-6 text-center space-y-4">
-            <CheckCircle2 className="h-11 w-11 text-emerald-400 mx-auto" />
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white border border-[#E5EAF1] shadow-2xl p-6 space-y-4 text-center">
+            <div className="flex h-12 w-12 mx-auto items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-200">
+              <CheckCircle2 className="h-6 w-6" />
+            </div>
             <div>
-              <h3 className="font-display text-lg font-semibold text-[#F5F5F5]">
-                Payment Recorded
-              </h3>
-              <p className="text-xs font-mono-num text-[#D4AF37] mt-1">
+              <h3 className="font-display text-lg font-bold text-[#172033]">Payment Recorded</h3>
+              <p className="text-xs text-[#64748B] mt-0.5">
                 Receipt #{lastReceipt.payment.receiptNumber}
               </p>
-              <p className="text-sm text-[#8A8A94] mt-2">
-                {formatCurrency(lastReceipt.payment.amount, sym)} recorded for{' '}
-                {lastReceipt.payment.personName}.
+            </div>
+            <div className="p-3.5 rounded-2xl bg-[#F5F7FA] border border-[#E5EAF1] space-y-1">
+              <p className="font-mono-num text-xl font-bold text-[#16A34A]">
+                {formatCurrency(lastReceipt.payment.amount, sym)}
+              </p>
+              <p className="text-xs text-[#64748B]">
+                {lastReceipt.payment.personName} · {lastReceipt.payment.paymentMethod.toUpperCase()}
               </p>
             </div>
-            <div className="flex flex-col gap-2.5">
+            <div className="flex gap-2 pt-2">
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
                   downloadPaymentReceiptPdf(
                     lastReceipt.payment,
                     lastReceipt.record,
                     profile,
                     sym
-                  )
-                }
-                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#D4AF37] text-sm font-semibold text-[#111114] hover:bg-[#E5C158] cursor-pointer"
+                  );
+                }}
+                className="flex-1 min-h-[44px] rounded-xl bg-[#2563EB] text-xs font-semibold text-white hover:bg-[#1D4ED8] cursor-pointer inline-flex items-center justify-center gap-1.5 shadow-md"
               >
                 <FileDown className="h-4 w-4" />
-                Download Receipt PDF
+                Download PDF
               </button>
               <button
                 type="button"
                 onClick={() => setLastReceipt(null)}
-                className="w-full min-h-[44px] rounded-xl border border-white/12 text-sm text-[#F5F5F5] hover:bg-white/5 cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-xl border border-[#E5EAF1] text-xs font-semibold text-[#64748B] hover:text-[#172033] cursor-pointer"
               >
                 Done
               </button>
@@ -1127,79 +1276,21 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
         </div>
       )}
 
-      {/* Payment History & Receipts Modal */}
-      {historyRecord && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="w-full max-w-lg rounded-t-3xl sm:rounded-3xl card-surface-gold p-6 space-y-4 max-h-[85vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="font-display text-lg font-semibold text-[#F5F5F5]">
-                  Payment History
-                </h2>
-                <p className="text-xs text-[#8A8A94]">{historyRecord.personName}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setHistoryRecord(null)}
-                className="p-2 rounded-lg text-[#8A8A94] hover:text-[#F5F5F5] cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {recordPayments.length === 0 ? (
-              <p className="text-sm text-[#8A8A94] text-center py-8">
-                No payments recorded yet for this entry.
-              </p>
-            ) : (
-              <div className="divide-y divide-white/[0.08]">
-                {recordPayments.map((p) => (
-                  <div key={p.id} className="py-3.5 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="font-mono-num text-sm font-semibold text-[#F5F5F5]">
-                        {formatCurrency(p.amount, sym)}
-                      </p>
-                      <p className="text-xs text-[#8A8A94]">
-                        {formatDisplayDate(p.paymentDate)} · {p.paymentMethod.toUpperCase()} ·{' '}
-                        {p.receiptNumber}
-                      </p>
-                      <p className="text-[11px] text-[#8A8A94] mt-0.5">
-                        Principal {formatCurrency(p.principalPortion, sym)} · Interest{' '}
-                        {formatCurrency(p.interestPortion, sym)}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => downloadPaymentReceiptPdf(p, historyRecord, profile, sym)}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/10 px-3 text-xs font-medium text-[#D4AF37] hover:bg-[#D4AF37]/20 shrink-0 cursor-pointer"
-                    >
-                      <FileDown className="h-3.5 w-3.5" />
-                      Receipt
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Delete Confirmation Dialog */}
+      {/* Delete Confirmation Modal */}
       {deletingRecord && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-3xl card-surface-gold p-6 space-y-4">
-            <h3 className="font-display text-lg font-semibold text-[#F5F5F5]">
-              Delete Record?
-            </h3>
-            <p className="text-sm text-[#8A8A94]">
-              Permanently delete <span className="text-[#F5F5F5]">{deletingRecord.personName}</span>{' '}
-              and its linked payment receipts? This cannot be undone.
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white border border-[#E5EAF1] shadow-2xl p-6 space-y-4">
+            <h3 className="font-display text-lg font-bold text-rose-600">Delete Record?</h3>
+            <p className="text-xs text-[#64748B] leading-relaxed">
+              Are you sure you want to delete the record for{' '}
+              <span className="text-[#172033] font-semibold">{deletingRecord.personName}</span>? All
+              linked payment receipts will also be removed.
             </p>
-            <div className="flex gap-3">
+            <div className="flex gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setDeletingRecord(null)}
-                className="flex-1 min-h-[44px] rounded-xl border border-white/12 text-sm text-[#F5F5F5] cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-xl border border-[#E5EAF1] text-xs font-semibold text-[#64748B] hover:text-[#172033] cursor-pointer"
               >
                 Cancel
               </button>
@@ -1207,7 +1298,7 @@ export const HisaabView: React.FC<HisaabViewProps> = ({
                 type="button"
                 disabled={saving}
                 onClick={() => void handleConfirmDelete()}
-                className="flex-1 min-h-[44px] rounded-xl bg-rose-500 text-sm font-semibold text-white hover:bg-rose-600 cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-xl bg-rose-600 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60 cursor-pointer shadow-md"
               >
                 {saving ? 'Deleting...' : 'Delete'}
               </button>

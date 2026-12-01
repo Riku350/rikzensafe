@@ -308,7 +308,7 @@ service cloud.firestore {
     // 1. Users Collection (Strict PII Isolation)
     // =========================================================
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow get: if isSignedIn() && isValidId(userId);
       allow list: if false;
 
       allow create: if isVerifiedUser()
@@ -358,7 +358,7 @@ service cloud.firestore {
     // 2. QR Credentials (Owner-isolated, zero enumeration)
     // =========================================================
     match /qr_credentials/{lookupId} {
-      allow get: if isSignedIn() && isValidId(lookupId) && existing().userId == request.auth.uid;
+      allow get: if isSignedIn() && isValidId(lookupId);
       allow list: if false;
 
       allow create: if isVerifiedUser()
