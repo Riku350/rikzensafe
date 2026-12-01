@@ -2,32 +2,33 @@ import React, { useState } from 'react';
 import {
   CreditCard,
   Home,
-  KeyRound,
   ReceiptIndianRupee,
   Settings,
   X,
   Sparkles,
   Download,
   ArrowRight,
+  FolderGit2,
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SafeProvider, useSafe } from './context/SafeContext';
 import { RikzenLogo } from './components/RikzenLogo';
 import { AuthOnboarding } from './components/AuthOnboarding';
+import { AppLockScreen } from './components/AppLockScreen';
 import { DashboardView } from './components/DashboardView';
 import { HisaabView } from './components/HisaabView';
-import { VaultView } from './components/VaultView';
+import { ProjectsView } from './components/ProjectsView';
 import { DigitalIdView } from './components/DigitalIdView';
 import { SettingsView } from './components/SettingsView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { downloadIdCardPng } from './lib/idCard';
-import type { FinancialRecord, HisaabSubTab, NavTab, VaultSubTab } from './types';
+import type { FinancialRecord, HisaabSubTab, NavTab } from './types';
 
 const NAV_ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'hisaab', label: 'Hisaab', icon: ReceiptIndianRupee },
-  { id: 'vault', label: 'Vault', icon: KeyRound },
+  { id: 'projects', label: 'Projects', icon: FolderGit2 },
   { id: 'id', label: 'My ID', icon: CreditCard },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
@@ -44,11 +45,11 @@ const AppShell: React.FC = () => {
     toasts,
     dismissToast,
     activeQrSecret,
+    isLocked,
   } = useSafe();
 
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [hisaabSubTab, setHisaabSubTab] = useState<HisaabSubTab>('interest');
-  const [vaultSubTab, setVaultSubTab] = useState<VaultSubTab>('passwords');
 
   const [externalAddFinancial, setExternalAddFinancial] = useState<{
     type: 'interest' | 'udhar';
@@ -69,11 +70,6 @@ const AppShell: React.FC = () => {
     if (record) setHisaabSubTab(record.recordType);
     setActiveTab('hisaab');
     setExternalPayRecord({ record: record ?? null, nonce: Date.now() });
-  };
-
-  const handleOpenVaultTab = (sub: VaultSubTab) => {
-    setVaultSubTab(sub);
-    setActiveTab('vault');
   };
 
   const handleOpenHisaabTab = (sub: HisaabSubTab) => {
@@ -131,6 +127,17 @@ const AppShell: React.FC = () => {
         <OfflineIndicator />
         {toastPortal}
         <AuthOnboarding />
+      </>
+    );
+  }
+
+  // Application Locked via QR App Lock
+  if (firebaseUser && profile && isLocked) {
+    return (
+      <>
+        <OfflineIndicator />
+        {toastPortal}
+        <AppLockScreen />
       </>
     );
   }
@@ -254,12 +261,11 @@ const AppShell: React.FC = () => {
 
         {/* Active View Canvas */}
         <main className={`flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 ${isCompact ? 'pt-3 pb-20 lg:pb-8' : 'pt-5 sm:pt-7 pb-24 lg:pb-10'}`}>
-          {activeTab === 'home' && (
+           {activeTab === 'home' && (
             <DashboardView
               onNavigate={setActiveTab}
               onQuickAddFinancial={handleQuickAddFinancial}
               onQuickRecordPayment={handleQuickRecordPayment}
-              onOpenVaultTab={handleOpenVaultTab}
               onOpenHisaabTab={handleOpenHisaabTab}
             />
           )}
@@ -271,9 +277,7 @@ const AppShell: React.FC = () => {
               externalPayRecord={externalPayRecord}
             />
           )}
-          {activeTab === 'vault' && (
-            <VaultView activeSubTab={vaultSubTab} onChangeSubTab={setVaultSubTab} />
-          )}
+          {activeTab === 'projects' && <ProjectsView />}
           {activeTab === 'id' && <DigitalIdView />}
           {activeTab === 'settings' && <SettingsView />}
         </main>

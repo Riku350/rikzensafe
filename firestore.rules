@@ -259,7 +259,7 @@ service cloud.firestore {
         && data.userId == request.auth.uid
         && data.eventType in [
           'account_created', 'pin_changed', 'pin_failed', 'qr_verified',
-          'qr_regenerated', 'vault_configured', 'vault_unlocked',
+          'qr_regenerated', 'app_unlocked', 'vault_configured', 'vault_unlocked',
           'biometric_updated', 'device_registered', 'recovery_used'
         ]
         && isStr(data.deviceName, 0, 120)
@@ -276,14 +276,14 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'userId', 'autoLockMinutes', 'lockOnBackground', 'clipboardClearSeconds',
           'currencySymbol', 'defaultInterestMethod', 'notificationsEnabled',
-          'uiDensity', 'aboutCreator', 'aboutWebsite', 'aboutContact',
+          'voiceWelcomeEnabled', 'uiDensity', 'aboutCreator', 'aboutWebsite', 'aboutContact',
           'aboutAiModel', 'aboutPromptSource', 'aboutPromptInfo', 'aboutVersion',
           'createdAt', 'updatedAt'
         ])
         && isValidId(data.userId)
         && data.userId == request.auth.uid
         && data.autoLockMinutes is number
-        && data.autoLockMinutes >= 1
+        && data.autoLockMinutes >= 0
         && data.autoLockMinutes <= 60
         && data.lockOnBackground is bool
         && data.clipboardClearSeconds is number
@@ -292,6 +292,7 @@ service cloud.firestore {
         && isStr(data.currencySymbol, 1, 6)
         && data.defaultInterestMethod in ['simple', 'compound']
         && data.notificationsEnabled is bool
+        && (!('voiceWelcomeEnabled' in data) || data.voiceWelcomeEnabled is bool)
         && (!('uiDensity' in data) || data.uiDensity in ['comfortable', 'compact'])
         && (!('aboutCreator' in data) || isStr(data.aboutCreator, 0, 120))
         && (!('aboutWebsite' in data) || isStr(data.aboutWebsite, 0, 240))
@@ -300,6 +301,51 @@ service cloud.firestore {
         && (!('aboutPromptSource' in data) || isStr(data.aboutPromptSource, 0, 120))
         && (!('aboutPromptInfo' in data) || isStr(data.aboutPromptInfo, 0, 600))
         && (!('aboutVersion' in data) || isStr(data.aboutVersion, 0, 32))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll([
+          'userId', 'projectName', 'description', 'websiteURL', 'image',
+          'category', 'status', 'hostingPlatform', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'projectName', 'description', 'websiteURL', 'image',
+          'category', 'status', 'hostingPlatform', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isStr(data.projectName, 1, 120)
+        && isStr(data.description, 0, 1000)
+        && isStr(data.websiteURL, 0, 240)
+        && isStr(data.image, 0, 180000)
+        && isStr(data.category, 0, 60)
+        && data.status in ['live', 'development', 'paused', 'archived']
+        && isStr(data.hostingPlatform, 0, 60)
+        && isStr(data.notes, 0, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProjectAccount(data) {
+      return data.keys().hasAll([
+          'userId', 'projectId', 'platform', 'accountEmail', 'username',
+          'platformURL', 'projectURL', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'projectId', 'platform', 'accountEmail', 'username',
+          'platformURL', 'projectURL', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidId(data.projectId)
+        && data.platform in ['google_aistudio', 'chatgpt', 'netlify', 'firebase', 'github', 'godaddy', 'supabase', 'google', 'custom']
+        && isStr(data.accountEmail, 0, 200)
+        && isStr(data.username, 0, 120)
+        && isStr(data.platformURL, 0, 240)
+        && isStr(data.projectURL, 0, 240)
+        && isStr(data.notes, 0, 1000)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -563,7 +609,59 @@ service cloud.firestore {
     }
 
     // =========================================================
-    // 9. User Settings Collection
+    // 9. Projects Collection
+    // =========================================================
+    match /projects/{projectId} {
+      allow get: if isSignedIn() && isValidId(projectId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(projectId)
+        && existing().userId == request.auth.uid;
+    }
+
+    // =========================================================
+    // 10. Project Accounts Collection
+    // =========================================================
+    match /project_accounts/{accountId} {
+      allow get: if isSignedIn() && isValidId(accountId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(accountId)
+        && isValidProjectAccount(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(accountId)
+        && isValidProjectAccount(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(accountId)
+        && existing().userId == request.auth.uid;
+    }
+
+    // =========================================================
+    // 11. User Settings Collection
     // =========================================================
     match /settings/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
@@ -587,7 +685,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'autoLockMinutes', 'lockOnBackground', 'clipboardClearSeconds',
           'currencySymbol', 'defaultInterestMethod', 'notificationsEnabled',
-          'uiDensity', 'aboutCreator', 'aboutWebsite', 'aboutContact',
+          'voiceWelcomeEnabled', 'uiDensity', 'aboutCreator', 'aboutWebsite', 'aboutContact',
           'aboutAiModel', 'aboutPromptSource', 'aboutPromptInfo', 'aboutVersion',
           'updatedAt'
         ]);

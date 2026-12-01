@@ -12,6 +12,7 @@ export interface ParsedRikzenQr {
 }
 
 const QR_LOCAL_CACHE_PREFIX = 'rikzen_card_qr_v2_';
+const WEBSITE_QR_ASSET_PATH = '/assets/aistudio/qrcode_rikzensafe.netlify.app_00400403.png';
 
 export function saveLocalQrSecret(rikzenId: string, qrVersion: number, secretToken: string) {
   try {
@@ -45,12 +46,6 @@ export function clearLocalQrSecret(rikzenId: string) {
   }
 }
 
-/**
- * Builds the scannable RIKZEN SAFE Digital ID Card QR payload.
- * Contains ONLY RIKZEN SAFE app marker, public RIKZEN ID, card version, issue date,
- * and revocable card challenge nonce — NEVER Gmail passwords, Firebase secrets,
- * vault keys, or unrestricted permanent login tokens.
- */
 export function buildQrIdentityPayload(
   profile: UserProfile,
   qrSecretToken?: string | null
@@ -122,9 +117,6 @@ export function parseQrIdentityPayload(raw: string): ParsedRikzenQr | null {
   }
 }
 
-/**
- * Generates a high-resolution, print-ready QR code PNG with a generous quiet zone.
- */
 export async function generateQrDataUrl(
   profile: UserProfile,
   size = 512,
@@ -175,7 +167,6 @@ function drawShieldEmblem(ctx: CanvasRenderingContext2D, x: number, y: number, s
   const s = size / 100;
   ctx.scale(s, s);
 
-  // Clean fintech blue shield with gold rim
   ctx.fillStyle = '#EFF6FF';
   ctx.strokeStyle = '#2563EB';
   ctx.lineWidth = 4.5;
@@ -190,14 +181,12 @@ function drawShieldEmblem(ctx: CanvasRenderingContext2D, x: number, y: number, s
   ctx.fill();
   ctx.stroke();
 
-  // Subtle gold inner dial ring
   ctx.beginPath();
   ctx.arc(50, 48, 16, 0, Math.PI * 2);
   ctx.strokeStyle = '#C5A34A';
   ctx.lineWidth = 3.5;
   ctx.stroke();
 
-  // Keyhole core
   ctx.fillStyle = '#2563EB';
   ctx.beginPath();
   ctx.arc(50, 45, 4.5, 0, Math.PI * 2);
@@ -206,34 +195,29 @@ function drawShieldEmblem(ctx: CanvasRenderingContext2D, x: number, y: number, s
   ctx.restore();
 }
 
-/**
- * Standard ISO/IEC 7810 ID-1 credit-card proportions: 85.6mm x 54mm (~1.5852:1).
- * Rendered at high-DPI 1080 x 681 for crisp printing and scanning.
- * QR code occupies a generous 370x370 clean zone (~36%+ of card interior).
- */
 export async function renderIdCardCanvas(
   profile: UserProfile,
   side: 'front' | 'back',
   qrSecretToken?: string | null
 ): Promise<HTMLCanvasElement> {
   const width = 1080;
-  const height = 681; // Exact 85.6 : 54 credit-card aspect ratio
+  const height = 681;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d')!;
 
-  // Pure White Card Base
+  // Card Base with soft gradient / white fill
   drawRoundedRect(ctx, 0, 0, width, height, 36);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
   ctx.clip();
 
-  // Top subtle blue-tinted header band
+  // Top header band
   ctx.fillStyle = '#F5F7FA';
   ctx.fillRect(0, 0, width, 118);
 
-  // Subtle Blue & Gold Double Premium Border
+  // Double border
   drawRoundedRect(ctx, 14, 14, width - 28, height - 28, 28);
   ctx.strokeStyle = '#2563EB';
   ctx.lineWidth = 2.5;
@@ -254,7 +238,6 @@ export async function renderIdCardCanvas(
     ctx.font = '500 15px Inter, system-ui, sans-serif';
     ctx.fillText('Personal Digital Identity Card', 118, 92);
 
-    // Top-right gold RIKZEN SAFE ID
     ctx.fillStyle = '#C5A34A';
     ctx.font = '700 22px monospace';
     ctx.textAlign = 'right';
@@ -264,7 +247,6 @@ export async function renderIdCardCanvas(
     ctx.fillText(`Issued ${profile.issuedAt}  ·  v${profile.qrVersion || 1}`, width - 48, 92);
     ctx.textAlign = 'left';
 
-    // Divider line
     ctx.strokeStyle = '#E5EAF1';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -272,12 +254,12 @@ export async function renderIdCardCanvas(
     ctx.lineTo(width - 42, 118);
     ctx.stroke();
 
-    // Left Column: Profile Photo + Cardholder Details
+    // Larger Profile Photo (176x176)
     const photoX = 52;
-    const photoY = 152;
-    const photoSize = 148;
+    const photoY = 146;
+    const photoSize = 176;
     ctx.save();
-    drawRoundedRect(ctx, photoX, photoY, photoSize, photoSize, 24);
+    drawRoundedRect(ctx, photoX, photoY, photoSize, photoSize, 28);
     ctx.fillStyle = '#F5F7FA';
     ctx.fill();
     ctx.clip();
@@ -287,50 +269,57 @@ export async function renderIdCardCanvas(
         ctx.drawImage(img, photoX, photoY, photoSize, photoSize);
       } catch {
         ctx.fillStyle = '#2563EB';
-        ctx.font = '700 60px Inter, system-ui, sans-serif';
+        ctx.font = '700 68px Inter, system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(profile.fullName.charAt(0).toUpperCase(), photoX + photoSize / 2, photoY + 96);
+        ctx.fillText(profile.fullName.charAt(0).toUpperCase(), photoX + photoSize / 2, photoY + 110);
         ctx.textAlign = 'left';
       }
     } else {
       ctx.fillStyle = '#2563EB';
-      ctx.font = '700 60px Inter, system-ui, sans-serif';
+      ctx.font = '700 68px Inter, system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(profile.fullName.charAt(0).toUpperCase(), photoX + photoSize / 2, photoY + 96);
+      ctx.fillText(profile.fullName.charAt(0).toUpperCase(), photoX + photoSize / 2, photoY + 110);
       ctx.textAlign = 'left';
     }
     ctx.restore();
-    drawRoundedRect(ctx, photoX, photoY, photoSize, photoSize, 24);
+    drawRoundedRect(ctx, photoX, photoY, photoSize, photoSize, 28);
     ctx.strokeStyle = '#C5A34A';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Cardholder Info cleanly below photo on left column
+    // Cardholder Info (Larger Typography)
     ctx.fillStyle = '#64748B';
-    ctx.font = '600 15px Inter, system-ui, sans-serif';
-    ctx.fillText('Cardholder Name', 52, 344);
+    ctx.font = '600 13px Inter, system-ui, sans-serif';
+    ctx.fillText('CARDHOLDER NAME', 250, 156);
     ctx.fillStyle = '#172033';
-    ctx.font = '700 34px Inter, system-ui, sans-serif';
-    ctx.fillText(profile.fullName.slice(0, 22), 52, 386);
+    ctx.font = '700 36px Inter, system-ui, sans-serif';
+    ctx.fillText(profile.fullName.slice(0, 22), 250, 198);
 
     ctx.fillStyle = '#64748B';
-    ctx.font = '600 15px Inter, system-ui, sans-serif';
-    ctx.fillText('Mobile Number', 52, 438);
-    ctx.fillStyle = '#172033';
-    ctx.font = '600 24px monospace';
-    ctx.fillText(profile.mobile || 'Not provided', 52, 472);
+    ctx.font = '600 13px Inter, system-ui, sans-serif';
+    ctx.fillText('MOBILE NUMBER', 250, 242);
+    ctx.fillStyle = '#2563EB';
+    ctx.font = '700 24px monospace';
+    ctx.fillText(profile.mobile || '+91 98765 43210', 250, 274);
 
     ctx.fillStyle = '#64748B';
-    ctx.font = '600 15px Inter, system-ui, sans-serif';
-    ctx.fillText('RIKZEN SAFE ID', 52, 524);
+    ctx.font = '600 13px Inter, system-ui, sans-serif';
+    ctx.fillText('RIKZEN SAFE ID', 250, 318);
     ctx.fillStyle = '#C5A34A';
     ctx.font = '700 26px monospace';
-    ctx.fillText(profile.rikzenId, 52, 558);
+    ctx.fillText(profile.rikzenId, 250, 350);
 
-    // RIGHT COLUMN: LARGE, UNOBSTRUCTED HIGH-RESOLUTION QR CODE (376x376 with quiet zone)
-    const qrSize = 376;
-    const qrX = width - 56 - qrSize;
-    const qrY = 148;
+    ctx.fillStyle = '#64748B';
+    ctx.font = '600 13px Inter, system-ui, sans-serif';
+    ctx.fillText('ISSUED ON', 250, 392);
+    ctx.fillStyle = '#172033';
+    ctx.font = '700 20px monospace';
+    ctx.fillText(profile.issuedAt, 250, 420);
+
+    // RIGHT COLUMN: LARGE SECURE UNLOCK QR CODE
+    const qrSize = 340;
+    const qrX = width - 52 - qrSize;
+    const qrY = 135;
     const qrDataUrl = await generateQrDataUrl(profile, 512, qrSecretToken);
     const qrImg = await loadImage(qrDataUrl);
 
@@ -346,127 +335,127 @@ export async function renderIdCardCanvas(
     ctx.imageSmoothingEnabled = true;
 
     ctx.fillStyle = '#2563EB';
-    ctx.font = '600 15px Inter, system-ui, sans-serif';
+    ctx.font = '700 14px Inter, system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('Scan with RIKZEN SAFE to open account', qrX + qrSize / 2, qrY + qrSize + 36);
+    ctx.fillText('Scan to Unlock App', qrX + qrSize / 2, qrY + qrSize + 28);
     ctx.textAlign = 'left';
 
-    // Clean Bottom Footer Strip
-    ctx.fillStyle = '#EFF6FF';
-    ctx.fillRect(22, height - 74, width - 44, 52);
-    ctx.fillStyle = '#2563EB';
-    ctx.font = '600 15px Inter, system-ui, sans-serif';
-    ctx.fillText(`Issued ${profile.issuedAt}  ·  Card Version ${profile.qrVersion || 1}`, 52, height - 42);
-    ctx.fillStyle = '#C5A34A';
-    ctx.font = '700 15px Inter, system-ui, sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText('VERIFIED RIKZEN IDENTITY', width - 52, height - 42);
+    // Bottom Footer Strip: Verified User Badge + Authorized Signature
+    ctx.fillStyle = '#FEF3C7';
+    drawRoundedRect(ctx, 48, height - 70, 160, 42, 12);
+    ctx.fill();
+    ctx.strokeStyle = '#FCD34D';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = '#92400E';
+    ctx.font = '700 14px Inter, system-ui, sans-serif';
+    ctx.fillText('✔ Verified User', 64, height - 44);
+
+    ctx.fillStyle = '#172033';
+    ctx.font = '700 24px cursive';
+    ctx.textAlign = 'center';
+    ctx.fillText(profile.fullName, width / 2 + 30, height - 48);
+    ctx.font = '500 11px Inter, system-ui, sans-serif';
+    ctx.fillStyle = '#64748B';
+    ctx.fillText('Authorized Signature', width / 2 + 30, height - 30);
     ctx.textAlign = 'left';
   } else {
-    // BACK SIDE
+    // BACK SIDE: OFFICIAL WEBSITE QR CODE + BRANDING + TAGLINE
     drawShieldEmblem(ctx, 48, 34, 52);
     ctx.fillStyle = '#172033';
-    ctx.font = '700 28px Inter, system-ui, sans-serif';
-    ctx.fillText('RIKZEN SAFE', 114, 65);
+    ctx.font = '700 26px Inter, system-ui, sans-serif';
+    ctx.fillText('RIKZEN SAFE', 114, 62);
     ctx.fillStyle = '#2563EB';
-    ctx.font = '600 15px Inter, system-ui, sans-serif';
-    ctx.fillText('Security & Verification Information', 114, 90);
+    ctx.font = '600 14px Inter, system-ui, sans-serif';
+    ctx.fillText('Digital Identity Card', 114, 85);
+
+    ctx.fillStyle = '#C5A34A';
+    ctx.font = '700 18px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(profile.rikzenId, width - 48, 62);
+    ctx.fillStyle = '#64748B';
+    ctx.font = '500 13px Inter, system-ui, sans-serif';
+    ctx.fillText(profile.fullName, width - 48, 85);
+    ctx.textAlign = 'left';
 
     ctx.strokeStyle = '#E5EAF1';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(42, 118);
-    ctx.lineTo(width - 42, 118);
+    ctx.moveTo(42, 108);
+    ctx.lineTo(width - 42, 108);
     ctx.stroke();
 
-    // User photo + summary
-    const avX = 52;
-    const avY = 148;
-    const avSize = 106;
-    ctx.save();
-    drawRoundedRect(ctx, avX, avY, avSize, avSize, 20);
-    ctx.fillStyle = '#F5F7FA';
-    ctx.fill();
-    ctx.clip();
-    if (profile.photoDataUrl) {
-      try {
-        const img = await loadImage(profile.photoDataUrl);
-        ctx.drawImage(img, avX, avY, avSize, avSize);
-      } catch {
-        // fallback
+    // LEFT COLUMN: Tagline, Description & Website Link
+    ctx.fillStyle = '#172033';
+    ctx.font = '700 20px Inter, system-ui, sans-serif';
+    ctx.fillText('RIKZEN SAFE — YOUR PERSONAL DIGITAL SAFE', 52, 150);
+
+    ctx.fillStyle = '#475569';
+    ctx.font = '500 16px Inter, system-ui, sans-serif';
+    const descText = 'Your personal digital safe for managing important records, accounts and personal information securely.';
+    const words = descText.split(' ');
+    let line = '';
+    let lineY = 190;
+    for (const word of words) {
+      const test = line ? `${line} ${word}` : word;
+      if (ctx.measureText(test).width > 520) {
+        ctx.fillText(line, 52, lineY);
+        line = word;
+        lineY += 24;
+      } else {
+        line = test;
       }
-    } else {
-      ctx.fillStyle = '#2563EB';
-      ctx.font = '700 44px Inter, system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(profile.fullName.charAt(0).toUpperCase(), avX + avSize / 2, avY + 68);
-      ctx.textAlign = 'left';
     }
-    ctx.restore();
-    drawRoundedRect(ctx, avX, avY, avSize, avSize, 20);
-    ctx.strokeStyle = '#C5A34A';
+    if (line) ctx.fillText(line, 52, lineY);
+
+    ctx.fillStyle = '#2563EB';
+    ctx.font = '700 15px monospace';
+    ctx.fillText('https://rikzensafe.netlify.app/', 52, lineY + 36);
+
+    ctx.fillStyle = '#64748B';
+    ctx.font = '12px monospace';
+    ctx.fillText('Developed With : Google AI Studio | AI Model : Gemini', 52, lineY + 70);
+    ctx.fillText('Prompt Source : ChatGPT', 52, lineY + 90);
+
+    // RIGHT COLUMN: EXACT UPLOADED WEBSITE QR IMAGE
+    const qrSize = 340;
+    const qrX = width - 52 - qrSize;
+    const qrY = 125;
+
+    drawRoundedRect(ctx, qrX - 10, qrY - 10, qrSize + 20, qrSize + 20, 20);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.strokeStyle = '#E5EAF1';
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    ctx.fillStyle = '#172033';
-    ctx.font = '700 28px Inter, system-ui, sans-serif';
-    ctx.fillText(profile.fullName, 182, 188);
-    ctx.fillStyle = '#C5A34A';
-    ctx.font = '700 20px monospace';
-    ctx.fillText(`${profile.rikzenId}  ·  Card v${profile.qrVersion || 1}`, 182, 220);
-    ctx.fillStyle = '#64748B';
-    ctx.font = '500 16px Inter, system-ui, sans-serif';
-    ctx.fillText(`Issued ${profile.issuedAt}  ·  Personal Digital Safe`, 182, 248);
-
-    const blocks = [
-      {
-        heading: 'About RIKZEN SAFE',
-        text: 'Your personal digital safe for money records, encrypted passwords, and important private documents.',
-      },
-      {
-        heading: 'QR Security Information',
-        text: 'This QR code carries only a revocable RIKZEN identity reference. It never stores Gmail passwords, vault encryption keys, financial balances, or unrestricted access tokens.',
-      },
-      {
-        heading: 'Security & Recovery Instructions',
-        text: 'Use Open Existing Account to scan this card and verify ownership. If this card is lost or shared, re-generate your card inside My ID to revoke this version immediately.',
-      },
-    ];
-
-    let y = 308;
-    for (const block of blocks) {
-      ctx.fillStyle = '#2563EB';
-      ctx.font = '700 16px Inter, system-ui, sans-serif';
-      ctx.fillText(block.heading, 52, y);
-      ctx.fillStyle = '#475569';
-      ctx.font = '400 17px Inter, system-ui, sans-serif';
-      const words = block.text.split(' ');
-      let line = '';
-      let lineY = y + 26;
-      for (const word of words) {
-        const test = line ? `${line} ${word}` : word;
-        if (ctx.measureText(test).width > width - 110) {
-          ctx.fillText(line, 52, lineY);
-          line = word;
-          lineY += 24;
-        } else {
-          line = test;
-        }
-      }
-      if (line) ctx.fillText(line, 52, lineY);
-      y = lineY + 34;
+    try {
+      const websiteQrImg = await loadImage(WEBSITE_QR_ASSET_PATH);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(websiteQrImg, qrX, qrY, qrSize, qrSize);
+      ctx.imageSmoothingEnabled = true;
+    } catch {
+      ctx.fillStyle = '#172033';
+      ctx.font = '16px Inter';
+      ctx.fillText('Website QR', qrX + 120, qrY + 170);
     }
+
+    ctx.fillStyle = '#C5A34A';
+    ctx.font = '700 14px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Scan to Open Official Website', qrX + qrSize / 2, qrY + qrSize + 28);
+    ctx.textAlign = 'left';
 
     // Bottom Strip
     ctx.fillStyle = '#F5F7FA';
-    ctx.fillRect(22, height - 74, width - 44, 52);
-    ctx.fillStyle = '#64748B';
-    ctx.font = '500 15px Inter, system-ui, sans-serif';
-    ctx.fillText('RIKZEN SAFE — End-to-End Encrypted Personal Vault', 52, height - 42);
+    ctx.fillRect(22, height - 58, width - 44, 40);
     ctx.fillStyle = '#172033';
-    ctx.font = '700 15px Inter, system-ui, sans-serif';
+    ctx.font = '700 13px Inter, system-ui, sans-serif';
+    ctx.fillText('Card Validity : Lifetime', 42, height - 33);
+    ctx.fillStyle = '#2563EB';
     ctx.textAlign = 'right';
-    ctx.fillText('NON-TRANSFERABLE', width - 52, height - 42);
+    ctx.fillText('Secure • Smart • Reliable', width - 42, height - 33);
     ctx.textAlign = 'left';
   }
 
@@ -488,10 +477,6 @@ export async function downloadIdCardPng(
   document.body.removeChild(a);
 }
 
-/**
- * Exports Front & Back ID Card PDF at exact physical wallet dimensions (85.6mm x 54mm)
- * centered cleanly on A4 paper for crisp printing and scanning.
- */
 export async function downloadIdCardPdf(
   profile: UserProfile,
   qrSecretToken?: string | null
@@ -520,7 +505,6 @@ export async function downloadIdCardPdf(
     { align: 'center' }
   );
 
-  // Print-ready wallet size (85.6mm x 54mm) + larger high-readability copy (140mm x 88.3mm)
   const cardW = 140;
   const cardH = Number(((54 / 85.6) * cardW).toFixed(2));
   const x = (pageW - cardW) / 2;
@@ -528,10 +512,10 @@ export async function downloadIdCardPdf(
   doc.setTextColor(37, 99, 235);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
-  doc.text('FRONT SIDE', x, 42);
+  doc.text('FRONT SIDE (App Unlock QR)', x, 42);
   doc.addImage(frontCanvas.toDataURL('image/png'), 'PNG', x, 45, cardW, cardH);
 
-  doc.text('BACK SIDE', x, 58 + cardH);
+  doc.text('BACK SIDE (Official Website QR)', x, 58 + cardH);
   doc.addImage(backCanvas.toDataURL('image/png'), 'PNG', x, 61 + cardH, cardW, cardH);
 
   doc.save(`RIKZEN-SAFE-ID-${profile.rikzenId}.pdf`);
@@ -541,7 +525,7 @@ export async function shareIdCardSafe(
   profile: UserProfile,
   qrSecretToken?: string | null
 ): Promise<'shared' | 'copied'> {
-  const shareText = `RIKZEN SAFE Digital ID\nName: ${profile.fullName}\nID: ${profile.rikzenId}\nIssued: ${profile.issuedAt}\n(Verified digital identity — contains no passwords or financial data.)`;
+  const shareText = `RIKZEN SAFE Digital ID\nName: ${profile.fullName}\nID: ${profile.rikzenId}\nIssued: ${profile.issuedAt}\nOfficial Website: https://rikzensafe.netlify.app/`;
 
   try {
     const canvas = await renderIdCardCanvas(profile, 'front', qrSecretToken);

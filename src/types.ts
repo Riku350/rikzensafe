@@ -1,8 +1,7 @@
 import { Timestamp } from 'firebase/firestore';
 
-export type NavTab = 'home' | 'hisaab' | 'vault' | 'id' | 'settings';
+export type NavTab = 'home' | 'hisaab' | 'projects' | 'id' | 'settings';
 export type HisaabSubTab = 'interest' | 'udhar';
-export type VaultSubTab = 'passwords' | 'documents';
 
 export interface UserProfile {
   userId: string;
@@ -101,51 +100,13 @@ export interface PaymentRecord {
   createdAt?: Timestamp;
 }
 
-export interface PasswordVaultEntry {
-  id: string;
-  userId: string;
-  accountName: string;
-  category: string;
-  isFavorite: boolean;
-  encryptedPayload: string;
-  iv: string;
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
-}
-
-export interface DecryptedPasswordSecret {
-  username: string;
-  email: string;
-  password: string;
-  websiteUrl: string;
-  notes: string;
-}
-
-export interface EncryptedDocument {
-  id: string;
-  userId: string;
-  title: string;
-  category: string;
-  fileName: string;
-  mimeType: string;
-  originalSize: number;
-  docDate: string;
-  encryptedDescription: string;
-  descriptionIv: string;
-  encryptedContent: string;
-  contentIv: string;
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
-}
-
 export type SecurityEventType =
   | 'account_created'
   | 'pin_changed'
   | 'pin_failed'
   | 'qr_verified'
   | 'qr_regenerated'
-  | 'vault_configured'
-  | 'vault_unlocked'
+  | 'app_unlocked'
   | 'biometric_updated'
   | 'device_registered'
   | 'recovery_used';
@@ -167,6 +128,7 @@ export interface UserSettings {
   currencySymbol: string;
   defaultInterestMethod: 'simple' | 'compound';
   notificationsEnabled: boolean;
+  voiceWelcomeEnabled?: boolean;
   uiDensity?: 'comfortable' | 'compact';
   aboutCreator?: string;
   aboutWebsite?: string;
@@ -175,6 +137,48 @@ export interface UserSettings {
   aboutPromptSource?: string;
   aboutPromptInfo?: string;
   aboutVersion?: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export type ProjectStatus = 'live' | 'development' | 'paused' | 'archived';
+
+export interface Project {
+  id: string;
+  userId: string;
+  projectName: string;
+  description: string;
+  websiteURL: string;
+  image: string;
+  category: string;
+  status: ProjectStatus;
+  hostingPlatform: string;
+  notes: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export type PlatformType =
+  | 'google_aistudio'
+  | 'chatgpt'
+  | 'netlify'
+  | 'firebase'
+  | 'github'
+  | 'godaddy'
+  | 'supabase'
+  | 'google'
+  | 'custom';
+
+export interface ProjectAccount {
+  id: string;
+  userId: string;
+  projectId: string;
+  platform: PlatformType;
+  accountEmail: string;
+  username: string;
+  platformURL: string;
+  projectURL: string;
+  notes: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }

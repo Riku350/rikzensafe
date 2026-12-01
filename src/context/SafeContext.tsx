@@ -74,13 +74,10 @@ import {
   type ParsedRikzenQr,
 } from '../lib/idCard';
 import type {
-  DecryptedPasswordSecret,
-  EncryptedDocument,
   FinancialDirection,
   FinancialRecord,
   FinancialRecordType,
   InterestCalcMethod,
-  PasswordVaultEntry,
   PaymentRecord,
   QrCredentialRecord,
   RatePeriod,
@@ -90,6 +87,8 @@ import type {
   TrustedDevice,
   UserProfile,
   UserSettings,
+  Project,
+  ProjectAccount,
 } from '../types';
 
 export interface GoogleSignInOutcome {
@@ -107,9 +106,15 @@ export interface SafeContextValue {
   devices: TrustedDevice[];
   financialRecords: FinancialRecord[];
   payments: PaymentRecord[];
-  passwordEntries: PasswordVaultEntry[];
-  documents: EncryptedDocument[];
   securityEvents: SecurityEvent[];
+  projects: Project[];
+  projectAccounts: ProjectAccount[];
+  createProject: (input: Omit<Project, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
+  updateProject: (id: string, updates: Partial<Omit<Project, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => Promise<void>;
+  deleteProject: (id: string) => Promise<void>;
+  createProjectAccount: (input: Omit<ProjectAccount, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
+  updateProjectAccount: (id: string, updates: Partial<Omit<ProjectAccount, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => Promise<void>;
+  deleteProjectAccount: (id: string) => Promise<void>;
   currentDeviceKey: string;
   isCurrentDeviceTrusted: boolean;
   biometricSupported: boolean;
@@ -118,8 +123,10 @@ export interface SafeContextValue {
   // Onboarding card handoff state (prevents reload or premature unmount)
   onboardingCardPreview: UserProfile | null;
   dismissOnboardingCardPreview: () => void;
-  // Separate Vault Encryption state (no app PIN lock!)
-  isVaultUnlocked: boolean;
+  // QR Application Lock state
+  isLocked: boolean;
+  unlockAppWithQr: (scanned: ParsedRikzenQr) => Promise<{ ok: boolean; error?: string }>;
+  lockApp: () => void;
   // Toast notifications
   toasts: ToastMessage[];
   pushToast: (type: ToastMessage['type'], message: string) => void;
@@ -145,14 +152,6 @@ export interface SafeContextValue {
     qrSecretToken: string;
   }) => Promise<UserProfile>;
   regenerateDigitalIdCard: () => Promise<string>;
-  // Separate Vault Auth & Encryption
-  setupVaultPassphrase: (passphrase: string, recoveryKey?: string) => Promise<void>;
-  unlockVault: (passphrase: string) => Promise<{ ok: boolean; error?: string }>;
-  lockVault: () => void;
-  resetVaultPassphraseWithRecovery: (
-    recoveryKey: string,
-    newPassphrase: string
-  ) => Promise<{ ok: boolean; error?: string }>;
   // Financial Ledger CRUD (100% preserved)
   createFinancialRecord: (input: {
     recordType: FinancialRecordType;
@@ -195,47 +194,6 @@ export interface SafeContextValue {
     notes: string;
     markSettled?: boolean;
   }) => Promise<PaymentRecord>;
-  // Password Vault CRUD (Encrypted)
-  addPasswordEntry: (input: {
-    accountName: string;
-    category: string;
-    isFavorite: boolean;
-    secret: DecryptedPasswordSecret;
-  }) => Promise<void>;
-  updatePasswordEntry: (
-    entryId: string,
-    input: {
-      accountName: string;
-      category: string;
-      isFavorite: boolean;
-      secret: DecryptedPasswordSecret;
-    }
-  ) => Promise<void>;
-  toggleFavoritePassword: (entry: PasswordVaultEntry) => Promise<void>;
-  deletePasswordEntry: (entryId: string) => Promise<void>;
-  decryptPasswordEntry: (entry: PasswordVaultEntry) => Promise<DecryptedPasswordSecret>;
-  // Document Safe CRUD (Encrypted)
-  addEncryptedDocument: (input: {
-    title: string;
-    category: string;
-    fileName: string;
-    mimeType: string;
-    docDate: string;
-    description: string;
-    contentBytes: Uint8Array;
-  }) => Promise<void>;
-  updateDocumentMetadata: (
-    docId: string,
-    input: {
-      title: string;
-      category: string;
-      docDate: string;
-      description: string;
-    }
-  ) => Promise<void>;
-  deleteEncryptedDocument: (docId: string) => Promise<void>;
-  decryptDocumentFile: (docItem: EncryptedDocument) => Promise<Uint8Array>;
-  decryptDocumentDescription: (docItem: EncryptedDocument) => Promise<string>;
   // Profile, Devices, Biometrics, Settings, Recovery, Deletion
   updateProfileInfo: (input: {
     fullName: string;
@@ -250,7 +208,7 @@ export interface SafeContextValue {
   toggleDeviceTrust: (device: TrustedDevice) => Promise<void>;
   removeDevice: (deviceId: string) => Promise<void>;
   rotateRecoveryKey: () => Promise<string>;
-  restoreFromEncryptedBackup: (rawJson: string) => Promise<{ importedRecords: number; importedVault: number }>;
+  restoreFromEncryptedBackup: (rawJson: string) => Promise<{ importedRecords: number }>;
   logSecurityEvent: (eventType: SecurityEventType, details: string) => Promise<void>;
   deleteEntireAccount: () => Promise<void>;
 }
@@ -276,15 +234,69 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [devices, setDevices] = useState<TrustedDevice[]>([]);
   const [financialRecords, setFinancialRecords] = useState<FinancialRecord[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
-  const [passwordEntries, setPasswordEntries] = useState<PasswordVaultEntry[]>([]);
-  const [documents, setDocuments] = useState<EncryptedDocument[]>([]);
   const [securityEvents, setSecurityEvents] = useState<SecurityEvent[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectAccounts, setProjectAccounts] = useState<ProjectAccount[]>([]);
   const [biometricSupported, setBiometricSupported] = useState(false);
   const [activeQrSecret, setActiveQrSecret] = useState<string | null>(null);
   const [onboardingCardPreview, setOnboardingCardPreview] = useState<UserProfile | null>(null);
+  const [isLocked, setIsLocked] = useState<boolean>(() => {
+    const lastActive = sessionStorage.getItem('rikzen_last_active');
+    if (!lastActive) return true;
+    const elapsedMinutes = (Date.now() - Number(lastActive)) / 60000;
+    return elapsedMinutes > 10;
+  });
 
-  // Vault Master Encryption Key lives ONLY in React memory — never persisted
-  const [vaultMek, setVaultMek] = useState<CryptoKey | null>(null);
+  // Smart auto-lock & background timeout synchronizer
+  useEffect(() => {
+    if (!settings) return;
+    const lastActive = sessionStorage.getItem('rikzen_last_active');
+    if (!lastActive) {
+      setIsLocked(true);
+      return;
+    }
+    const elapsedMinutes = (Date.now() - Number(lastActive)) / 60000;
+    const limitMinutes = settings.autoLockMinutes ?? 10;
+    if (limitMinutes === 0 || elapsedMinutes >= limitMinutes) {
+      setIsLocked(true);
+    } else {
+      setIsLocked(false);
+    }
+  }, [settings?.autoLockMinutes]);
+
+  useEffect(() => {
+    const updateActivity = () => {
+      sessionStorage.setItem('rikzen_last_active', String(Date.now()));
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        sessionStorage.setItem('rikzen_bg_time', String(Date.now()));
+      } else if (document.visibilityState === 'visible') {
+        const bgTime = Number(sessionStorage.getItem('rikzen_bg_time') || Date.now());
+        const elapsedMinutes = (Date.now() - bgTime) / 60000;
+        const limitMinutes = settings?.autoLockMinutes ?? 10;
+        if (limitMinutes === 0 || elapsedMinutes >= limitMinutes) {
+          setIsLocked(true);
+        } else {
+          sessionStorage.setItem('rikzen_last_active', String(Date.now()));
+        }
+      }
+    };
+
+    window.addEventListener('mousemove', updateActivity, { passive: true });
+    window.addEventListener('keydown', updateActivity, { passive: true });
+    window.addEventListener('touchstart', updateActivity, { passive: true });
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      window.removeEventListener('mousemove', updateActivity);
+      window.removeEventListener('keydown', updateActivity);
+      window.removeEventListener('touchstart', updateActivity);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [settings?.autoLockMinutes]);
+
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const dismissOnboardingCardPreview = useCallback(() => {
@@ -391,10 +403,9 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setDevices([]);
           setFinancialRecords([]);
           setPayments([]);
-          setPasswordEntries([]);
-          setDocuments([]);
           setSecurityEvents([]);
-          setVaultMek(null);
+          setProjects([]);
+          setProjectAccounts([]);
           setActiveQrSecret(null);
           setOnboardingCardPreview(null);
           setProfileLoading(false);
@@ -508,35 +519,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       )
     );
 
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'password_vault'), where('userId', '==', uid)),
-        (snap) => {
-          const items = snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<PasswordVaultEntry, 'id'>),
-          }));
-          items.sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
-          setPasswordEntries(items);
-        },
-        (err) => console.error('Vault listener error:', err)
-      )
-    );
 
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'documents'), where('userId', '==', uid)),
-        (snap) => {
-          const items = snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<EncryptedDocument, 'id'>),
-          }));
-          items.sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
-          setDocuments(items);
-        },
-        (err) => console.error('Documents listener error:', err)
-      )
-    );
 
     unsubs.push(
       onSnapshot(
@@ -550,6 +533,36 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setSecurityEvents(items.slice(0, 40));
         },
         (err) => console.error('Security events listener error:', err)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'projects'), where('userId', '==', uid)),
+        (snap) => {
+          const items = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<Project, 'id'>),
+          }));
+          items.sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
+          setProjects(items);
+        },
+        (err) => console.error('Projects listener error:', err)
+      )
+    );
+
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, 'project_accounts'), where('userId', '==', uid)),
+        (snap) => {
+          const items = snap.docs.map((d) => ({
+            id: d.id,
+            ...(d.data() as Omit<ProjectAccount, 'id'>),
+          }));
+          items.sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
+          setProjectAccounts(items);
+        },
+        (err) => console.error('Project accounts listener error:', err)
       )
     );
 
@@ -595,9 +608,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return Boolean(dev?.trusted);
   }, [devices, currentDeviceKey]);
 
-  const lockVault = useCallback(() => {
-    setVaultMek(null);
-  }, []);
+
 
   /**
    * Fixed Google Sign-In for "Create New Account":
@@ -624,6 +635,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const existingProfile = existingSnap.data() as UserProfile;
         setProfile(existingProfile);
         setProfileLoading(false);
+        setIsLocked(false);
         pushToast(
           'success',
           `Welcome back, ${existingProfile.fullName}. Opened your existing safe.`
@@ -769,6 +781,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         setProfile(existingProfile);
         setProfileLoading(false);
+        setIsLocked(false);
         await logSecurityEvent(
           'qr_verified',
           `Verified existing account via RIKZEN Digital ID Card (v${scanned.qrVersion})`
@@ -786,8 +799,81 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [logSecurityEvent, pushToast]
   );
 
+  const unlockAppWithQr = useCallback(
+    async (scanned: ParsedRikzenQr): Promise<{ ok: boolean; error?: string }> => {
+      if (!profile) return { ok: false, error: 'Profile not loaded.' };
+
+      if (scanned.rikzenId !== profile.rikzenId) {
+        return {
+          ok: false,
+          error: 'Invalid RIKZEN SAFE Card. Please scan your registered ID Card.',
+        };
+      }
+
+      if (scanned.v === 2 && scanned.qrSecretToken) {
+        if (profile.qrVersion && profile.qrVersion !== scanned.qrVersion) {
+          return {
+            ok: false,
+            error: 'This ID Card has been revoked. Please recover your account.',
+          };
+        }
+
+        if (profile.qrCredentialHash && profile.qrCredentialSalt) {
+          const validHash = await verifySecretHash(
+            scanned.qrSecretToken,
+            profile.qrCredentialSalt,
+            profile.qrCredentialHash,
+            150000
+          );
+          if (!validHash) {
+            return {
+              ok: false,
+              error: 'Invalid RIKZEN SAFE Card. Please scan your registered ID Card.',
+            };
+          }
+
+          const lookupId = await computeQrLookupId(scanned.rikzenId, scanned.qrSecretToken);
+          try {
+            const credSnap = await getDoc(doc(db, 'qr_credentials', lookupId));
+            if (credSnap.exists()) {
+              const credData = credSnap.data() as QrCredentialRecord;
+              if (credData.status !== 'active' || credData.qrVersion !== scanned.qrVersion) {
+                return {
+                  ok: false,
+                  error: 'This ID Card has been revoked. Please recover your account.',
+                };
+              }
+            }
+          } catch {
+            // Non-blocking read check
+          }
+        }
+
+        saveLocalQrSecret(profile.rikzenId, scanned.qrVersion, scanned.qrSecretToken);
+        setActiveQrSecret(scanned.qrSecretToken);
+      } else if (scanned.v === 1) {
+        if (scanned.uidHint && !profile.userId.startsWith(scanned.uidHint)) {
+          return {
+            ok: false,
+            error: 'Invalid RIKZEN SAFE Card. Please scan your registered ID Card.',
+          };
+        }
+      }
+
+      setIsLocked(false);
+      await logSecurityEvent('app_unlocked', `Unlocked app via Digital ID Card (v${scanned.qrVersion || 1})`);
+      pushToast('success', 'Safe unlocked successfully.');
+      return { ok: true };
+    },
+    [profile, logSecurityEvent, pushToast]
+  );
+
+  const lockApp = useCallback(() => {
+    setIsLocked(true);
+  }, []);
+
   const logout = useCallback(async () => {
-    setVaultMek(null);
+    setIsLocked(true);
     await signOut(auth);
     pushToast('info', 'Signed out securely.');
   }, [pushToast]);
@@ -912,6 +998,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
         createdAt: undefined,
         updatedAt: undefined,
       };
+      setIsLocked(false);
       setOnboardingCardPreview(createdProfile);
       setProfile(createdProfile);
       return createdProfile;
@@ -974,122 +1061,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return newSecret;
   }, [profile, logSecurityEvent, pushToast]);
 
-  // Separate Vault Authentication (AES-256-GCM)
-  const setupVaultPassphrase = useCallback(
-    async (passphrase: string, recoveryKey?: string) => {
-      if (!profile) throw new Error('Profile unavailable');
-      if (passphrase.trim().length < 6) {
-        throw new Error('Vault Master Password must be at least 6 characters.');
-      }
 
-      const mek = await generateMasterEncryptionKey();
-      const wrappedByPass = await wrapMasterKeyWithPassphrase(mek, passphrase);
-
-      let recoveryWrappedMek = '';
-      let recoveryWrappedIv = '';
-      let recoveryMekSalt = '';
-      if (recoveryKey && recoveryKey.trim()) {
-        const matchesRecovery = await verifySecretHash(
-          recoveryKey.trim().toUpperCase(),
-          profile.recoverySalt,
-          profile.recoveryHash,
-          150000
-        );
-        if (!matchesRecovery) {
-          throw new Error(
-            'Recovery Key does not match your account. Leave blank or enter your exact key.'
-          );
-        }
-        const wrappedByRec = await wrapMasterKeyWithPassphrase(
-          mek,
-          recoveryKey.trim().toUpperCase()
-        );
-        recoveryWrappedMek = wrappedByRec.wrapped;
-        recoveryWrappedIv = wrappedByRec.iv;
-        recoveryMekSalt = wrappedByRec.salt;
-      }
-
-      try {
-        await updateDoc(doc(db, 'users', profile.userId), {
-          vaultConfigured: true,
-          vaultKeyWrapped: wrappedByPass.wrapped,
-          vaultKeyIv: wrappedByPass.iv,
-          vaultKeySalt: wrappedByPass.salt,
-          recoveryWrappedMek,
-          recoveryWrappedIv,
-          recoveryMekSalt,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${profile.userId}`);
-      }
-
-      setVaultMek(mek);
-      await logSecurityEvent('vault_configured', 'Client-side AES-256-GCM vault initialized');
-      pushToast('success', 'Encrypted Vault activated with AES-256-GCM.');
-    },
-    [profile, logSecurityEvent, pushToast]
-  );
-
-  const unlockVault = useCallback(
-    async (passphrase: string) => {
-      if (!profile || !profile.vaultConfigured) {
-        return { ok: false, error: 'Vault is not configured yet.' };
-      }
-      try {
-        const mek = await unwrapMasterKeyWithPassphrase(
-          passphrase,
-          profile.vaultKeyWrapped,
-          profile.vaultKeyIv,
-          profile.vaultKeySalt
-        );
-        setVaultMek(mek);
-        void logSecurityEvent('vault_unlocked', 'Vault decrypted in-memory');
-        return { ok: true };
-      } catch {
-        return { ok: false, error: 'Incorrect Vault Password. Unable to decrypt vault key.' };
-      }
-    },
-    [profile, logSecurityEvent]
-  );
-
-  const resetVaultPassphraseWithRecovery = useCallback(
-    async (recoveryKey: string, newPassphrase: string) => {
-      if (!profile) return { ok: false, error: 'Profile not found.' };
-      if (!profile.recoveryWrappedMek || !profile.recoveryWrappedIv || !profile.recoveryMekSalt) {
-        return {
-          ok: false,
-          error: 'Recovery vault wrapping was not linked for this vault.',
-        };
-      }
-      try {
-        const mek = await unwrapMasterKeyWithPassphrase(
-          recoveryKey.trim().toUpperCase(),
-          profile.recoveryWrappedMek,
-          profile.recoveryWrappedIv,
-          profile.recoveryMekSalt
-        );
-        const rewrapped = await wrapMasterKeyWithPassphrase(mek, newPassphrase);
-        await updateDoc(doc(db, 'users', profile.userId), {
-          vaultConfigured: true,
-          vaultKeyWrapped: rewrapped.wrapped,
-          vaultKeyIv: rewrapped.iv,
-          vaultKeySalt: rewrapped.salt,
-          recoveryWrappedMek: profile.recoveryWrappedMek,
-          recoveryWrappedIv: profile.recoveryWrappedIv,
-          recoveryMekSalt: profile.recoveryMekSalt,
-          updatedAt: serverTimestamp(),
-        });
-        setVaultMek(mek);
-        await logSecurityEvent('recovery_used', 'Vault Master Password reset via Recovery Key');
-        pushToast('success', 'Vault Password reset and vault unlocked.');
-        return { ok: true };
-      } catch {
-        return { ok: false, error: 'Invalid Recovery Key for vault decryption.' };
-      }
-    },
-    [profile, logSecurityEvent, pushToast]
-  );
 
   // Financial Ledger CRUD
   const createFinancialRecord: SafeContextValue['createFinancialRecord'] = useCallback(
@@ -1273,187 +1245,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [pushToast]
   );
 
-  // Password Vault CRUD
-  const addPasswordEntry: SafeContextValue['addPasswordEntry'] = useCallback(
-    async ({ accountName, category, isFavorite, secret }) => {
-      const uid = auth.currentUser?.uid;
-      if (!uid || !vaultMek) throw new Error('Vault is locked.');
-      const { encryptedPayload, iv } = await encryptJsonWithMek(vaultMek, secret);
-      const entryId = generateSafeId('pwd');
 
-      try {
-        await setDoc(doc(db, 'password_vault', entryId), {
-          userId: uid,
-          accountName: accountName.trim().slice(0, 120),
-          category: category.trim().slice(0, 60),
-          isFavorite,
-          encryptedPayload,
-          iv,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `password_vault/${entryId}`);
-      }
-      pushToast('success', 'Credential encrypted and saved to Vault.');
-    },
-    [vaultMek, pushToast]
-  );
-
-  const updatePasswordEntry: SafeContextValue['updatePasswordEntry'] = useCallback(
-    async (entryId, { accountName, category, isFavorite, secret }) => {
-      if (!vaultMek) throw new Error('Vault is locked.');
-      const { encryptedPayload, iv } = await encryptJsonWithMek(vaultMek, secret);
-
-      try {
-        await updateDoc(doc(db, 'password_vault', entryId), {
-          accountName: accountName.trim().slice(0, 120),
-          category: category.trim().slice(0, 60),
-          isFavorite,
-          encryptedPayload,
-          iv,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `password_vault/${entryId}`);
-      }
-      pushToast('success', 'Encrypted credential updated.');
-    },
-    [vaultMek, pushToast]
-  );
-
-  const toggleFavoritePassword = useCallback(async (entry: PasswordVaultEntry) => {
-    try {
-      await updateDoc(doc(db, 'password_vault', entry.id), {
-        isFavorite: !entry.isFavorite,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `password_vault/${entry.id}`);
-    }
-  }, []);
-
-  const deletePasswordEntry = useCallback(
-    async (entryId: string) => {
-      try {
-        await deleteDoc(doc(db, 'password_vault', entryId));
-      } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `password_vault/${entryId}`);
-      }
-      pushToast('info', 'Vault entry removed.');
-    },
-    [pushToast]
-  );
-
-  const decryptPasswordEntry = useCallback(
-    async (entry: PasswordVaultEntry): Promise<DecryptedPasswordSecret> => {
-      if (!vaultMek) throw new Error('Vault is locked.');
-      return decryptJsonWithMek<DecryptedPasswordSecret>(
-        vaultMek,
-        entry.encryptedPayload,
-        entry.iv
-      );
-    },
-    [vaultMek]
-  );
-
-  // Document Safe CRUD
-  const addEncryptedDocument: SafeContextValue['addEncryptedDocument'] = useCallback(
-    async ({ title, category, fileName, mimeType, docDate, description, contentBytes }) => {
-      const uid = auth.currentUser?.uid;
-      if (!uid || !vaultMek) throw new Error('Vault is locked.');
-      if (contentBytes.byteLength > 640000) {
-        throw new Error('Encrypted document size limit is 625 KB per file.');
-      }
-
-      const contentEnc = await encryptBytesWithMek(vaultMek, contentBytes);
-      let encryptedDescription = '';
-      let descriptionIv = '';
-      if (description.trim()) {
-        const descEnc = await encryptTextWithMek(vaultMek, description.trim().slice(0, 2000));
-        encryptedDescription = descEnc.ciphertext;
-        descriptionIv = descEnc.iv;
-      }
-
-      const docId = generateSafeId('doc');
-      try {
-        await setDoc(doc(db, 'documents', docId), {
-          userId: uid,
-          title: title.trim().slice(0, 140),
-          category: category.trim().slice(0, 60),
-          fileName: fileName.trim().slice(0, 180),
-          mimeType: mimeType.slice(0, 100),
-          originalSize: contentBytes.byteLength,
-          docDate: docDate || todayIsoDate(),
-          encryptedDescription,
-          descriptionIv,
-          encryptedContent: contentEnc.ciphertext,
-          contentIv: contentEnc.iv,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `documents/${docId}`);
-      }
-      pushToast('success', 'Document encrypted and stored privately.');
-    },
-    [vaultMek, pushToast]
-  );
-
-  const updateDocumentMetadata: SafeContextValue['updateDocumentMetadata'] = useCallback(
-    async (docId, { title, category, docDate, description }) => {
-      if (!vaultMek) throw new Error('Vault is locked.');
-      let encryptedDescription = '';
-      let descriptionIv = '';
-      if (description.trim()) {
-        const descEnc = await encryptTextWithMek(vaultMek, description.trim().slice(0, 2000));
-        encryptedDescription = descEnc.ciphertext;
-        descriptionIv = descEnc.iv;
-      }
-      try {
-        await updateDoc(doc(db, 'documents', docId), {
-          title: title.trim().slice(0, 140),
-          category: category.trim().slice(0, 60),
-          docDate: docDate || todayIsoDate(),
-          encryptedDescription,
-          descriptionIv,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `documents/${docId}`);
-      }
-      pushToast('success', 'Document details updated.');
-    },
-    [vaultMek, pushToast]
-  );
-
-  const deleteEncryptedDocument = useCallback(
-    async (docId: string) => {
-      try {
-        await deleteDoc(doc(db, 'documents', docId));
-      } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `documents/${docId}`);
-      }
-      pushToast('info', 'Encrypted document deleted.');
-    },
-    [pushToast]
-  );
-
-  const decryptDocumentFile = useCallback(
-    async (docItem: EncryptedDocument): Promise<Uint8Array> => {
-      if (!vaultMek) throw new Error('Vault is locked.');
-      return decryptBytesWithMek(vaultMek, docItem.encryptedContent, docItem.contentIv);
-    },
-    [vaultMek]
-  );
-
-  const decryptDocumentDescription = useCallback(
-    async (docItem: EncryptedDocument): Promise<string> => {
-      if (!vaultMek || !docItem.encryptedDescription || !docItem.descriptionIv) return '';
-      return decryptTextWithMek(vaultMek, docItem.encryptedDescription, docItem.descriptionIv);
-    },
-    [vaultMek]
-  );
 
   // Profile, Settings, Biometrics, Devices, Recovery, Account Deletion
   const updateProfileInfo: SafeContextValue['updateProfileInfo'] = useCallback(
@@ -1636,13 +1428,6 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let recoveryWrappedIv = profile.recoveryWrappedIv;
     let recoveryMekSalt = profile.recoveryMekSalt;
 
-    if (vaultMek) {
-      const wrapped = await wrapMasterKeyWithPassphrase(vaultMek, newRecoveryKey);
-      recoveryWrappedMek = wrapped.wrapped;
-      recoveryWrappedIv = wrapped.iv;
-      recoveryMekSalt = wrapped.salt;
-    }
-
     try {
       await updateDoc(doc(db, 'users', profile.userId), {
         recoveryHash,
@@ -1658,7 +1443,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await logSecurityEvent('recovery_used', 'Generated new Recovery Key');
     pushToast('success', 'New Recovery Key generated. Save it securely offline.');
     return newRecoveryKey;
-  }, [profile, vaultMek, logSecurityEvent, pushToast]);
+  }, [profile, logSecurityEvent, pushToast]);
 
   const restoreFromEncryptedBackup: SafeContextValue['restoreFromEncryptedBackup'] = useCallback(
     async (rawJson: string) => {
@@ -1675,7 +1460,6 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       let importedRecords = 0;
-      let importedVault = 0;
 
       const existingIds = new Set(financialRecords.map((r) => r.id));
       const backupRecords = Array.isArray(parsed.financialRecords) ? parsed.financialRecords : [];
@@ -1721,43 +1505,142 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
         importedRecords += 1;
       }
 
-      const existingVaultIds = new Set(passwordEntries.map((e) => e.id));
-      const backupVault = Array.isArray(parsed.encryptedPasswordVault) ? parsed.encryptedPasswordVault : [];
-      for (const item of backupVault) {
-        if (!item || typeof item !== 'object') continue;
-        const entry = item as Record<string, unknown>;
-        if (
-          typeof entry.accountName !== 'string' ||
-          typeof entry.category !== 'string' ||
-          typeof entry.encryptedPayload !== 'string' ||
-          typeof entry.iv !== 'string' ||
-          entry.encryptedPayload.length < 16 ||
-          entry.iv.length < 12
-        ) {
-          continue;
-        }
-        const rawId = typeof entry.id === 'string' && /^[a-zA-Z0-9_-]{4,64}$/.test(entry.id) ? entry.id : generateSafeId('pwd');
-        if (existingVaultIds.has(rawId)) continue;
-        await setDoc(doc(db, 'password_vault', rawId), {
+      pushToast(
+        'success',
+        `Restored successfully: ${importedRecords} financial record${importedRecords === 1 ? '' : 's'}.`
+      );
+      return { importedRecords };
+    },
+    [financialRecords, pushToast]
+  );
+
+  const createProject = useCallback(
+    async (input: Omit<Project, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => {
+      const uid = auth.currentUser?.uid;
+      if (!uid) throw new Error('Not signed in');
+      const projectId = generateSafeId('prj');
+      try {
+        await setDoc(doc(db, 'projects', projectId), {
           userId: uid,
-          accountName: entry.accountName.trim().slice(0, 120),
-          category: entry.category.trim().slice(0, 60),
-          isFavorite: false,
-          encryptedPayload: entry.encryptedPayload.slice(0, 16000),
-          iv: entry.iv.slice(0, 64),
+          projectName: input.projectName.trim().slice(0, 120),
+          description: (input.description || '').trim().slice(0, 1000),
+          websiteURL: (input.websiteURL || '').trim().slice(0, 240),
+          image: (input.image || '').slice(0, 180000),
+          category: (input.category || 'General').trim().slice(0, 60),
+          status: input.status || 'development',
+          hostingPlatform: (input.hostingPlatform || '').trim().slice(0, 60),
+          notes: (input.notes || '').trim().slice(0, 1000),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        importedVault += 1;
+        pushToast('success', 'Project created successfully.');
+        return projectId;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `projects/${projectId}`);
+        throw err;
       }
-
-      pushToast(
-        'success',
-        `Restored ${importedRecords} financial record${importedRecords === 1 ? '' : 's'} and ${importedVault} encrypted vault item${importedVault === 1 ? '' : 's'}.`
-      );
-      return { importedRecords, importedVault };
     },
-    [financialRecords, passwordEntries, pushToast]
+    [pushToast]
+  );
+
+  const updateProject = useCallback(
+    async (id: string, updates: Partial<Omit<Project, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => {
+      try {
+        await updateDoc(doc(db, 'projects', id), {
+          ...updates,
+          projectName: updates.projectName !== undefined ? updates.projectName.trim().slice(0, 120) : undefined,
+          description: updates.description !== undefined ? updates.description.trim().slice(0, 1000) : undefined,
+          websiteURL: updates.websiteURL !== undefined ? updates.websiteURL.trim().slice(0, 240) : undefined,
+          image: updates.image !== undefined ? updates.image.slice(0, 180000) : undefined,
+          category: updates.category !== undefined ? updates.category.trim().slice(0, 60) : undefined,
+          hostingPlatform: updates.hostingPlatform !== undefined ? updates.hostingPlatform.trim().slice(0, 60) : undefined,
+          notes: updates.notes !== undefined ? updates.notes.trim().slice(0, 1000) : undefined,
+          updatedAt: serverTimestamp(),
+        });
+        pushToast('success', 'Project updated.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `projects/${id}`);
+      }
+    },
+    [pushToast]
+  );
+
+  const deleteProject = useCallback(
+    async (id: string) => {
+      try {
+        const batch = writeBatch(db);
+        batch.delete(doc(db, 'projects', id));
+        const related = projectAccounts.filter((a) => a.projectId === id);
+        for (const acc of related) {
+          batch.delete(doc(db, 'project_accounts', acc.id));
+        }
+        await batch.commit();
+        pushToast('info', 'Project and linked accounts deleted.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `projects/${id}`);
+      }
+    },
+    [projectAccounts, pushToast]
+  );
+
+  const createProjectAccount = useCallback(
+    async (input: Omit<ProjectAccount, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => {
+      const uid = auth.currentUser?.uid;
+      if (!uid) throw new Error('Not signed in');
+      const accountId = generateSafeId('pacc');
+      try {
+        await setDoc(doc(db, 'project_accounts', accountId), {
+          userId: uid,
+          projectId: input.projectId,
+          platform: input.platform || 'custom',
+          accountEmail: (input.accountEmail || '').trim().slice(0, 200),
+          username: (input.username || '').trim().slice(0, 120),
+          platformURL: (input.platformURL || '').trim().slice(0, 240),
+          projectURL: (input.projectURL || '').trim().slice(0, 240),
+          notes: (input.notes || '').trim().slice(0, 1000),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        pushToast('success', 'Platform account linked.');
+        return accountId;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `project_accounts/${accountId}`);
+        throw err;
+      }
+    },
+    [pushToast]
+  );
+
+  const updateProjectAccount = useCallback(
+    async (id: string, updates: Partial<Omit<ProjectAccount, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => {
+      try {
+        await updateDoc(doc(db, 'project_accounts', id), {
+          ...updates,
+          accountEmail: updates.accountEmail !== undefined ? updates.accountEmail.trim().slice(0, 200) : undefined,
+          username: updates.username !== undefined ? updates.username.trim().slice(0, 120) : undefined,
+          platformURL: updates.platformURL !== undefined ? updates.platformURL.trim().slice(0, 240) : undefined,
+          projectURL: updates.projectURL !== undefined ? updates.projectURL.trim().slice(0, 240) : undefined,
+          notes: updates.notes !== undefined ? updates.notes.trim().slice(0, 1000) : undefined,
+          updatedAt: serverTimestamp(),
+        });
+        pushToast('success', 'Platform account updated.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `project_accounts/${id}`);
+      }
+    },
+    [pushToast]
+  );
+
+  const deleteProjectAccount = useCallback(
+    async (id: string) => {
+      try {
+        await deleteDoc(doc(db, 'project_accounts', id));
+        pushToast('info', 'Linked account removed.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `project_accounts/${id}`);
+      }
+    },
+    [pushToast]
   );
 
   const deleteEntireAccount = useCallback(async () => {
@@ -1780,10 +1663,10 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const collectionsToClear = [
       'payments',
       'financial_records',
-      'password_vault',
-      'documents',
       'devices',
       'security_events',
+      'projects',
+      'project_accounts',
     ];
 
     for (const colName of collectionsToClear) {
@@ -1811,8 +1694,6 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       handleFirestoreError(err, OperationType.DELETE, `users/${uid}`);
     }
 
-    setVaultMek(null);
-
     try {
       await deleteUser(user);
     } catch {
@@ -1830,16 +1711,24 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     devices,
     financialRecords,
     payments,
-    passwordEntries,
-    documents,
     securityEvents,
+    projects,
+    projectAccounts,
+    createProject,
+    updateProject,
+    deleteProject,
+    createProjectAccount,
+    updateProjectAccount,
+    deleteProjectAccount,
     currentDeviceKey,
     isCurrentDeviceTrusted,
     biometricSupported,
     activeQrSecret,
     onboardingCardPreview,
     dismissOnboardingCardPreview,
-    isVaultUnlocked: Boolean(vaultMek),
+    isLocked,
+    unlockAppWithQr,
+    lockApp,
     toasts,
     pushToast,
     dismissToast,
@@ -1848,24 +1737,10 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     logout,
     completeOnboarding,
     regenerateDigitalIdCard,
-    setupVaultPassphrase,
-    unlockVault,
-    lockVault,
-    resetVaultPassphraseWithRecovery,
     createFinancialRecord,
     updateFinancialRecord,
     deleteFinancialRecord,
     recordPayment,
-    addPasswordEntry,
-    updatePasswordEntry,
-    toggleFavoritePassword,
-    deletePasswordEntry,
-    decryptPasswordEntry,
-    addEncryptedDocument,
-    updateDocumentMetadata,
-    deleteEncryptedDocument,
-    decryptDocumentFile,
-    decryptDocumentDescription,
     updateProfileInfo,
     updateSettings,
     enableBiometricAuth,

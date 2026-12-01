@@ -41,8 +41,6 @@ export const SettingsView: React.FC = () => {
     devices,
     financialRecords,
     payments,
-    passwordEntries,
-    documents,
     securityEvents,
     currentDeviceKey,
     biometricSupported,
@@ -159,22 +157,6 @@ export const SettingsView: React.FC = () => {
       paymentsCount: payments.length,
       financialRecords: financialRecords.map(({ id, ...rest }) => ({ id, ...rest })),
       payments: payments.map(({ id, ...rest }) => ({ id, ...rest })),
-      encryptedPasswordVault: passwordEntries.map((e) => ({
-        id: e.id,
-        accountName: e.accountName,
-        category: e.category,
-        encryptedPayload: e.encryptedPayload,
-        iv: e.iv,
-      })),
-      encryptedDocuments: documents.map((d) => ({
-        id: d.id,
-        title: d.title,
-        category: d.category,
-        fileName: d.fileName,
-        mimeType: d.mimeType,
-        encryptedContent: d.encryptedContent,
-        contentIv: d.contentIv,
-      })),
     };
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -198,7 +180,7 @@ export const SettingsView: React.FC = () => {
       const res = await restoreFromEncryptedBackup(text);
       pushToast(
         'success',
-        `Restored successfully: ${res.importedRecords} financial records & ${res.importedVault} vault entries imported.`
+        `Restored successfully: ${res.importedRecords} financial records imported.`
       );
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Invalid backup JSON file.');
@@ -356,16 +338,18 @@ export const SettingsView: React.FC = () => {
             <div>
               <label className="block text-xs font-semibold text-[#64748B] mb-1">Auto-Lock Inactivity Timer</label>
               <select
-                value={settings?.autoLockMinutes ?? 5}
+                value={settings?.autoLockMinutes ?? 10}
                 onChange={(e) => void updateSettings({ autoLockMinutes: Number(e.target.value) })}
                 className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
               >
+                <option value={0}>Immediately</option>
+                <option value={0.5}>30 seconds</option>
                 <option value={1}>1 minute</option>
-                <option value={2}>2 minutes</option>
                 <option value={5}>5 minutes</option>
                 <option value={10}>10 minutes</option>
                 <option value={15}>15 minutes</option>
                 <option value={30}>30 minutes</option>
+                <option value={60}>1 hour</option>
               </select>
             </div>
 
@@ -412,6 +396,28 @@ export const SettingsView: React.FC = () => {
                   <option value="compound">Compound</option>
                 </select>
               </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-3 border-t border-[#E5EAF1]">
+              <div className="space-y-0.5">
+                <span className="text-xs font-semibold text-[#172033]">Hindi Voice Welcome</span>
+                <p className="text-[11px] text-[#64748B]">Speak personalized Hindi welcome on QR unlock</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void updateSettings({ voiceWelcomeEnabled: !(settings?.voiceWelcomeEnabled ?? true) })}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  (settings?.voiceWelcomeEnabled ?? true) ? 'bg-[#2563EB]' : 'bg-[#E5EAF1]'
+                }`}
+                role="switch"
+                aria-checked={settings?.voiceWelcomeEnabled ?? true}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                    (settings?.voiceWelcomeEnabled ?? true) ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
             </div>
           </div>
         </div>

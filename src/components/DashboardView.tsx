@@ -15,9 +15,8 @@ import {
   Bell,
   CalendarClock,
   CreditCard,
-  FilePlus2,
+  FolderGit2,
   HandCoins,
-  KeyRound,
   Percent,
   ReceiptIndianRupee,
   Search,
@@ -32,13 +31,12 @@ import {
   formatDisplayDate,
   getEffectiveStatus,
 } from '../lib/finance';
-import type { FinancialRecord, HisaabSubTab, NavTab, VaultSubTab } from '../types';
+import type { FinancialRecord, HisaabSubTab, NavTab } from '../types';
 
 interface DashboardViewProps {
   onNavigate: (tab: NavTab) => void;
   onQuickAddFinancial: (type: 'interest' | 'udhar') => void;
   onQuickRecordPayment: (record?: FinancialRecord) => void;
-  onOpenVaultTab: (sub: VaultSubTab) => void;
   onOpenHisaabTab: (sub: HisaabSubTab) => void;
 }
 
@@ -46,10 +44,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigate,
   onQuickAddFinancial,
   onQuickRecordPayment,
-  onOpenVaultTab,
   onOpenHisaabTab,
 }) => {
-  const { profile, settings, financialRecords, payments, passwordEntries, documents } = useSafe();
+  const { profile, settings, financialRecords, payments } = useSafe();
   const sym = settings?.currencySymbol || '₹';
   const [searchQuery, setSearchQuery] = useState('');
   const [showNotifications, setShowNotifications] = useState(false);
@@ -294,25 +291,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Main Overview Card (Clean White Surface with Blue & Gold accents) */}
       <section className="rounded-3xl bg-white border border-[#E5EAF1] p-7 shadow-sm relative overflow-hidden">
         <div className="absolute right-0 top-0 w-80 h-80 bg-[#2563EB]/5 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div className="space-y-1">
-            <span className="text-xs text-[#2563EB] font-bold tracking-wider uppercase">RIKZEN SAFE LEDGER</span>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#172033]">Total Outstanding</h2>
-            <p className="font-mono-num text-3xl sm:text-4xl font-bold text-[#2563EB] pt-1">
-              {formatCurrency(summary.totalOutstanding, sym)}
-            </p>
-          </div>
-          <div className="flex items-center gap-6 text-xs text-[#64748B] border-t sm:border-t-0 border-[#E5EAF1] pt-4 sm:pt-0">
-            <div>
-              <p className="text-[#64748B] font-medium">Passwords</p>
-              <p className="font-mono-num text-lg font-bold text-[#172033] mt-0.5">{passwordEntries.length}</p>
-            </div>
-            <div className="h-8 w-px bg-[#E5EAF1]" />
-            <div>
-              <p className="text-[#64748B] font-medium">Documents</p>
-              <p className="font-mono-num text-lg font-bold text-[#172033] mt-0.5">{documents.length}</p>
-            </div>
-          </div>
+        <div className="relative z-10">
+          <span className="text-xs text-[#2563EB] font-bold tracking-wider uppercase">RIKZEN SAFE LEDGER</span>
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#172033]">Total Outstanding</h2>
+          <p className="font-mono-num text-3xl sm:text-4xl font-bold text-[#2563EB] pt-1">
+            {formatCurrency(summary.totalOutstanding, sym)}
+          </p>
         </div>
       </section>
 
@@ -390,7 +374,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       {/* Quick Actions */}
       <section className="space-y-3">
         <h2 className="text-sm font-bold text-[#172033]">Quick Actions</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
           {[
             {
               label: 'Add Interest',
@@ -408,19 +392,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onClick: () => onQuickRecordPayment(),
             },
             {
-              label: 'Password Vault',
-              icon: KeyRound,
-              onClick: () => onOpenVaultTab('passwords'),
+              label: 'Projects',
+              icon: FolderGit2,
+              onClick: () => onNavigate('projects'),
             },
             {
               label: 'My ID Card',
               icon: CreditCard,
               onClick: () => onNavigate('id'),
-            },
-            {
-              label: 'Add Document',
-              icon: FilePlus2,
-              onClick: () => onOpenVaultTab('documents'),
             },
           ].map((action) => {
             const Icon = action.icon;

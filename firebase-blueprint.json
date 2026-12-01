@@ -239,6 +239,68 @@
         "updatedAt"
       ]
     },
+    "Project": {
+      "title": "Project",
+      "description": "User project, website, or application record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "websiteURL": { "type": "string", "maxLength": 240 },
+        "image": { "type": "string", "maxLength": 180000 },
+        "category": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["live", "development", "paused", "archived"] },
+        "hostingPlatform": { "type": "string", "maxLength": 60 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "projectName",
+        "description",
+        "websiteURL",
+        "image",
+        "category",
+        "status",
+        "hostingPlatform",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProjectAccount": {
+      "title": "ProjectAccount",
+      "description": "Linked platform account for a project.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "platform": { "type": "string", "enum": ["google_aistudio", "chatgpt", "netlify", "firebase", "github", "godaddy", "supabase", "google", "custom"] },
+        "accountEmail": { "type": "string", "maxLength": 200 },
+        "username": { "type": "string", "maxLength": 120 },
+        "platformURL": { "type": "string", "maxLength": 240 },
+        "projectURL": { "type": "string", "maxLength": 240 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "vaultEntryId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "projectId",
+        "platform",
+        "accountEmail",
+        "username",
+        "platformURL",
+        "projectURL",
+        "notes",
+        "vaultEntryId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "SecurityEvent": {
       "title": "SecurityEvent",
       "description": "Immutable security audit log entry for authentication, QR checks, card regeneration, and vault events.",
@@ -253,6 +315,7 @@
             "pin_failed",
             "qr_verified",
             "qr_regenerated",
+            "app_unlocked",
             "vault_configured",
             "vault_unlocked",
             "biometric_updated",
@@ -278,6 +341,7 @@
         "currencySymbol": { "type": "string", "minLength": 1, "maxLength": 6 },
         "defaultInterestMethod": { "type": "string", "enum": ["simple", "compound"] },
         "notificationsEnabled": { "type": "boolean" },
+        "voiceWelcomeEnabled": { "type": "boolean" },
         "uiDensity": { "type": "string", "enum": ["comfortable", "compact"] },
         "aboutCreator": { "type": "string", "maxLength": 120 },
         "aboutWebsite": { "type": "string", "maxLength": 240 },
@@ -330,6 +394,14 @@
     "/documents/{docId}": {
       "schema": { "$ref": "#/entities/EncryptedDocument" },
       "description": "Per-user client-side AES-256-GCM encrypted private documents and notes."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Per-user projects and accounts records."
+    },
+    "/project_accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/ProjectAccount" },
+      "description": "Per-user linked platform accounts for projects."
     },
     "/security_events/{eventId}": {
       "schema": { "$ref": "#/entities/SecurityEvent" },
