@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="goldGrad" x1="80" y1="60" x2="432" y2="452" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F2D77E"/>
+      <stop offset="50%" stop-color="#D4AF37"/>
+      <stop offset="100%" stop-color="#9A781A"/>
+    </linearGradient>
+    <radialGradient id="bgGlow" cx="50%" cy="42%" r="60%">
+      <stop offset="0%" stop-color="#222026"/>
+      <stop offset="100%" stop-color="#111114"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bgGlow)"/>
+  <!-- Subtle Spider-Web Filigree -->
+  <g stroke="#D4AF37" stroke-opacity="0.2" stroke-width="2">
+    <line x1="256" y1="256" x2="256" y2="96"/>
+    <line x1="256" y1="256" x2="386" y2="148"/>
+    <line x1="256" y1="256" x2="404" y2="274"/>
+    <line x1="256" y1="256" x2="342" y2="394"/>
+    <line x1="256" y1="256" x2="256" y2="424"/>
+    <line x1="256" y1="256" x2="170" y2="394"/>
+    <line x1="256" y1="256" x2="108" y2="274"/>
+    <line x1="256" y1="256" x2="126" y2="148"/>
+    <polygon points="256,192 308,213 316,264 289,311 256,322 223,311 196,264 204,213" fill="none"/>
+    <polygon points="256,142 346,178 360,268 315,352 256,372 197,352 152,268 166,178" fill="none"/>
+  </g>
+  <!-- Outer Shield Crest -->
+  <path d="M256 76L406 132V256C406 346 342 414 256 442C170 414 106 346 106 256V132L256 76Z" stroke="url(#goldGrad)" stroke-width="14" stroke-linejoin="round" fill="none"/>
+  <path d="M256 104L382 151V254C382 329 328 386 256 410C184 386 130 329 130 254V151L256 104Z" stroke="#D4AF37" stroke-opacity="0.38" stroke-width="3" stroke-linejoin="round" fill="none"/>
+  <!-- Central Vault Dial & Keyhole -->
+  <circle cx="256" cy="248" r="66" stroke="url(#goldGrad)" stroke-width="10" fill="#151519"/>
+  <circle cx="256" cy="248" r="42" stroke="#D4AF37" stroke-opacity="0.45" stroke-width="3" stroke-dasharray="10 8" fill="none"/>
+  <circle cx="256" cy="238" r="14" fill="url(#goldGrad)"/>
+  <path d="M249 248L244 278H268L263 248H249Z" fill="url(#goldGrad)"/>
+</svg>

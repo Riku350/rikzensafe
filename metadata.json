@@ -1,0 +1,6 @@
+{
+  "name": "RIKZEN SAFE",
+  "description": "Personal security, encrypted password vault, document safe, interest & udhar ledger, and QR digital identity card.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,343 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile, RIKZEN SAFE ID, secure QR credential verifier, recovery verifier, wrapped AES-256 vault master key, and optional biometric preference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rikzenId": { "type": "string", "maxLength": 32, "pattern": "^RKZ-[A-Z0-9]{4}-[A-Z0-9]{4}$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "mobile": { "type": "string", "maxLength": 24 },
+        "photoDataUrl": { "type": "string", "maxLength": 220000 },
+        "pinHash": { "type": "string", "maxLength": 256 },
+        "pinSalt": { "type": "string", "maxLength": 128 },
+        "recoveryHash": { "type": "string", "maxLength": 256 },
+        "recoverySalt": { "type": "string", "maxLength": 128 },
+        "qrCredentialHash": { "type": "string", "maxLength": 256 },
+        "qrCredentialSalt": { "type": "string", "maxLength": 128 },
+        "qrVersion": { "type": "number" },
+        "qrLookupId": { "type": "string", "maxLength": 128 },
+        "vaultConfigured": { "type": "boolean" },
+        "vaultKeyWrapped": { "type": "string", "maxLength": 512 },
+        "vaultKeyIv": { "type": "string", "maxLength": 64 },
+        "vaultKeySalt": { "type": "string", "maxLength": 128 },
+        "recoveryWrappedMek": { "type": "string", "maxLength": 512 },
+        "recoveryWrappedIv": { "type": "string", "maxLength": 64 },
+        "recoveryMekSalt": { "type": "string", "maxLength": 128 },
+        "biometricEnabled": { "type": "boolean" },
+        "biometricCredentialId": { "type": "string", "maxLength": 512 },
+        "accountStatus": { "type": "string", "enum": ["active", "locked"] },
+        "issuedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "rikzenId",
+        "fullName",
+        "email",
+        "mobile",
+        "photoDataUrl",
+        "pinHash",
+        "pinSalt",
+        "recoveryHash",
+        "recoverySalt",
+        "vaultConfigured",
+        "vaultKeyWrapped",
+        "vaultKeyIv",
+        "vaultKeySalt",
+        "recoveryWrappedMek",
+        "recoveryWrappedIv",
+        "recoveryMekSalt",
+        "biometricEnabled",
+        "biometricCredentialId",
+        "accountStatus",
+        "issuedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QrCredential": {
+      "title": "QrCredential",
+      "description": "Non-enumerable cryptographic QR verification record keyed by SHA-256(rikzenId + 128-bit QR secret). Contains zero PII, financial records, or vault secrets.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rikzenId": { "type": "string", "maxLength": 32, "pattern": "^RKZ-[A-Z0-9]{4}-[A-Z0-9]{4}$" },
+        "qrVersion": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "issuedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "rikzenId", "qrVersion", "status", "issuedAt", "createdAt", "updatedAt"]
+    },
+    "TrustedDevice": {
+      "title": "TrustedDevice",
+      "description": "Registered browser/device bound to the user account for device management.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "platform": { "type": "string", "maxLength": 80 },
+        "trusted": { "type": "boolean" },
+        "biometricRegistered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "deviceKey",
+        "deviceName",
+        "platform",
+        "trusted",
+        "biometricRegistered",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FinancialRecord": {
+      "title": "FinancialRecord",
+      "description": "Interest lending/borrowing record or Udhar ledger record with immutable original principal and separate principal/interest repayment tracking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordType": { "type": "string", "enum": ["interest", "udhar"] },
+        "direction": { "type": "string", "enum": ["lent", "borrowed"] },
+        "personName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mobile": { "type": "string", "maxLength": 24 },
+        "personPhoto": { "type": "string", "maxLength": 180000 },
+        "principalAmount": { "type": "number" },
+        "interestRate": { "type": "number" },
+        "ratePeriod": { "type": "string", "enum": ["monthly", "annual", "none"] },
+        "calcMethod": { "type": "string", "enum": ["simple", "compound", "none"] },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "principalRepaid": { "type": "number" },
+        "interestPaid": { "type": "number" },
+        "totalRepaid": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "partial", "paid", "overdue"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "recordType",
+        "direction",
+        "personName",
+        "mobile",
+        "personPhoto",
+        "principalAmount",
+        "interestRate",
+        "ratePeriod",
+        "calcMethod",
+        "startDate",
+        "dueDate",
+        "notes",
+        "principalRepaid",
+        "interestPaid",
+        "totalRepaid",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Immutable payment entry and receipt linked to a financial record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordType": { "type": "string", "enum": ["interest", "udhar"] },
+        "personName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "amount": { "type": "number" },
+        "principalPortion": { "type": "number" },
+        "interestPortion": { "type": "number" },
+        "paymentDate": { "type": "string", "maxLength": 20 },
+        "paymentMethod": { "type": "string", "enum": ["cash", "upi", "bank", "other"] },
+        "receiptNumber": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "recordId",
+        "recordType",
+        "personName",
+        "amount",
+        "principalPortion",
+        "interestPortion",
+        "paymentDate",
+        "paymentMethod",
+        "receiptNumber",
+        "notes",
+        "createdAt"
+      ]
+    },
+    "PasswordVaultEntry": {
+      "title": "PasswordVaultEntry",
+      "description": "Client-side AES-256-GCM encrypted password credential entry. Zero plaintext credentials stored.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accountName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "isFavorite": { "type": "boolean" },
+        "encryptedPayload": { "type": "string", "minLength": 16, "maxLength": 16000 },
+        "iv": { "type": "string", "minLength": 12, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "accountName",
+        "category",
+        "isFavorite",
+        "encryptedPayload",
+        "iv",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EncryptedDocument": {
+      "title": "EncryptedDocument",
+      "description": "Client-side AES-256-GCM encrypted private document, image, PDF, or secure note.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "originalSize": { "type": "number" },
+        "docDate": { "type": "string", "maxLength": 20 },
+        "encryptedDescription": { "type": "string", "maxLength": 8000 },
+        "descriptionIv": { "type": "string", "maxLength": 64 },
+        "encryptedContent": { "type": "string", "minLength": 16, "maxLength": 900000 },
+        "contentIv": { "type": "string", "minLength": 12, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "category",
+        "fileName",
+        "mimeType",
+        "originalSize",
+        "docDate",
+        "encryptedDescription",
+        "descriptionIv",
+        "encryptedContent",
+        "contentIv",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SecurityEvent": {
+      "title": "SecurityEvent",
+      "description": "Immutable security audit log entry for authentication, QR checks, card regeneration, and vault events.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventType": {
+          "type": "string",
+          "enum": [
+            "account_created",
+            "pin_changed",
+            "pin_failed",
+            "qr_verified",
+            "qr_regenerated",
+            "vault_configured",
+            "vault_unlocked",
+            "biometric_updated",
+            "device_registered",
+            "recovery_used"
+          ]
+        },
+        "deviceName": { "type": "string", "maxLength": 120 },
+        "details": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "eventType", "deviceName", "details", "createdAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "User application security, clipboard, and financial calculation settings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "autoLockMinutes": { "type": "number" },
+        "lockOnBackground": { "type": "boolean" },
+        "clipboardClearSeconds": { "type": "number" },
+        "currencySymbol": { "type": "string", "minLength": 1, "maxLength": 6 },
+        "defaultInterestMethod": { "type": "string", "enum": ["simple", "compound"] },
+        "notificationsEnabled": { "type": "boolean" },
+        "uiDensity": { "type": "string", "enum": ["comfortable", "compact"] },
+        "aboutCreator": { "type": "string", "maxLength": 120 },
+        "aboutWebsite": { "type": "string", "maxLength": 240 },
+        "aboutContact": { "type": "string", "maxLength": 240 },
+        "aboutAiModel": { "type": "string", "maxLength": 120 },
+        "aboutPromptSource": { "type": "string", "maxLength": 120 },
+        "aboutPromptInfo": { "type": "string", "maxLength": 600 },
+        "aboutVersion": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "autoLockMinutes",
+        "lockOnBackground",
+        "clipboardClearSeconds",
+        "currencySymbol",
+        "defaultInterestMethod",
+        "notificationsEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Isolated per-user profile, RIKZEN ID, secure QR credential verifier, and wrapped vault encryption keys."
+    },
+    "/qr_credentials/{lookupId}": {
+      "schema": { "$ref": "#/entities/QrCredential" },
+      "description": "Non-enumerable SHA-256 keyed QR card credential status (no PII, no secrets)."
+    },
+    "/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/TrustedDevice" },
+      "description": "Per-user registered devices."
+    },
+    "/financial_records/{recordId}": {
+      "schema": { "$ref": "#/entities/FinancialRecord" },
+      "description": "Per-user Interest and Udhar financial ledger records."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Per-user immutable payment history and receipts referencing financial_records."
+    },
+    "/password_vault/{entryId}": {
+      "schema": { "$ref": "#/entities/PasswordVaultEntry" },
+      "description": "Per-user client-side AES-256-GCM encrypted password entries."
+    },
+    "/documents/{docId}": {
+      "schema": { "$ref": "#/entities/EncryptedDocument" },
+      "description": "Per-user client-side AES-256-GCM encrypted private documents and notes."
+    },
+    "/security_events/{eventId}": {
+      "schema": { "$ref": "#/entities/SecurityEvent" },
+      "description": "Per-user immutable security audit log."
+    },
+    "/settings/{userId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Per-user preferences and app configuration."
+    }
+  }
+}

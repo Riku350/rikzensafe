@@ -1,0 +1,601 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================
+    // Hardened Global Primitives
+    // =========================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // =========================================================
+    // Validation Blueprints
+    // =========================================================
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'userId', 'rikzenId', 'fullName', 'email', 'mobile', 'photoDataUrl',
+          'pinHash', 'pinSalt', 'recoveryHash', 'recoverySalt',
+          'vaultConfigured', 'vaultKeyWrapped', 'vaultKeyIv', 'vaultKeySalt',
+          'recoveryWrappedMek', 'recoveryWrappedIv', 'recoveryMekSalt',
+          'biometricEnabled', 'biometricCredentialId', 'accountStatus',
+          'issuedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'rikzenId', 'fullName', 'email', 'mobile', 'photoDataUrl',
+          'pinHash', 'pinSalt', 'recoveryHash', 'recoverySalt',
+          'qrCredentialHash', 'qrCredentialSalt', 'qrVersion', 'qrLookupId',
+          'vaultConfigured', 'vaultKeyWrapped', 'vaultKeyIv', 'vaultKeySalt',
+          'recoveryWrappedMek', 'recoveryWrappedIv', 'recoveryMekSalt',
+          'biometricEnabled', 'biometricCredentialId', 'accountStatus',
+          'issuedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isStr(data.rikzenId, 12, 32)
+        && data.rikzenId.matches('^RKZ-[A-Z0-9]{4}-[A-Z0-9]{4}$')
+        && isStr(data.fullName, 1, 120)
+        && isStr(data.email, 0, 200)
+        && isStr(data.mobile, 0, 24)
+        && isStr(data.photoDataUrl, 0, 220000)
+        && isStr(data.pinHash, 0, 256)
+        && isStr(data.pinSalt, 0, 128)
+        && isStr(data.recoveryHash, 16, 256)
+        && isStr(data.recoverySalt, 8, 128)
+        && (!('qrCredentialHash' in data) || isStr(data.qrCredentialHash, 0, 256))
+        && (!('qrCredentialSalt' in data) || isStr(data.qrCredentialSalt, 0, 128))
+        && (!('qrVersion' in data) || (data.qrVersion is number && data.qrVersion >= 1 && data.qrVersion <= 1000))
+        && (!('qrLookupId' in data) || isStr(data.qrLookupId, 0, 128))
+        && data.vaultConfigured is bool
+        && isStr(data.vaultKeyWrapped, 0, 512)
+        && isStr(data.vaultKeyIv, 0, 64)
+        && isStr(data.vaultKeySalt, 0, 128)
+        && isStr(data.recoveryWrappedMek, 0, 512)
+        && isStr(data.recoveryWrappedIv, 0, 64)
+        && isStr(data.recoveryMekSalt, 0, 128)
+        && data.biometricEnabled is bool
+        && isStr(data.biometricCredentialId, 0, 512)
+        && data.accountStatus in ['active', 'locked']
+        && isStr(data.issuedAt, 8, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQrCredential(data) {
+      return data.keys().hasAll([
+          'userId', 'rikzenId', 'qrVersion', 'status', 'issuedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'rikzenId', 'qrVersion', 'status', 'issuedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isStr(data.rikzenId, 12, 32)
+        && data.rikzenId.matches('^RKZ-[A-Z0-9]{4}-[A-Z0-9]{4}$')
+        && data.qrVersion is number
+        && data.qrVersion >= 1
+        && data.qrVersion <= 1000
+        && data.status in ['active', 'revoked']
+        && isStr(data.issuedAt, 8, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrustedDevice(data) {
+      return data.keys().hasAll([
+          'userId', 'deviceKey', 'deviceName', 'platform',
+          'trusted', 'biometricRegistered', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'deviceKey', 'deviceName', 'platform',
+          'trusted', 'biometricRegistered', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidId(data.deviceKey)
+        && isStr(data.deviceName, 1, 120)
+        && isStr(data.platform, 0, 80)
+        && data.trusted is bool
+        && data.biometricRegistered is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFinancialRecord(data) {
+      return data.keys().hasAll([
+          'userId', 'recordType', 'direction', 'personName', 'mobile',
+          'personPhoto', 'principalAmount', 'interestRate', 'ratePeriod',
+          'calcMethod', 'startDate', 'dueDate', 'notes', 'principalRepaid',
+          'interestPaid', 'totalRepaid', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'recordType', 'direction', 'personName', 'mobile',
+          'personPhoto', 'principalAmount', 'interestRate', 'ratePeriod',
+          'calcMethod', 'startDate', 'dueDate', 'notes', 'principalRepaid',
+          'interestPaid', 'totalRepaid', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.recordType in ['interest', 'udhar']
+        && data.direction in ['lent', 'borrowed']
+        && isStr(data.personName, 1, 120)
+        && isStr(data.mobile, 0, 24)
+        && isStr(data.personPhoto, 0, 180000)
+        && data.principalAmount is number
+        && data.principalAmount > 0
+        && data.principalAmount <= 1000000000
+        && data.interestRate is number
+        && data.interestRate >= 0
+        && data.interestRate <= 500
+        && data.ratePeriod in ['monthly', 'annual', 'none']
+        && data.calcMethod in ['simple', 'compound', 'none']
+        && isStr(data.startDate, 8, 20)
+        && isStr(data.dueDate, 0, 20)
+        && isStr(data.notes, 0, 1000)
+        && data.principalRepaid is number
+        && data.principalRepaid >= 0
+        && data.principalRepaid <= data.principalAmount + 0.01
+        && data.interestPaid is number
+        && data.interestPaid >= 0
+        && data.totalRepaid is number
+        && data.totalRepaid >= 0
+        && data.status in ['active', 'partial', 'paid', 'overdue']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentRecord(data) {
+      return data.keys().hasAll([
+          'userId', 'recordId', 'recordType', 'personName', 'amount',
+          'principalPortion', 'interestPortion', 'paymentDate',
+          'paymentMethod', 'receiptNumber', 'notes', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'recordId', 'recordType', 'personName', 'amount',
+          'principalPortion', 'interestPortion', 'paymentDate',
+          'paymentMethod', 'receiptNumber', 'notes', 'createdAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidId(data.recordId)
+        && data.recordType in ['interest', 'udhar']
+        && isStr(data.personName, 1, 120)
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 1000000000
+        && data.principalPortion is number
+        && data.principalPortion >= 0
+        && data.interestPortion is number
+        && data.interestPortion >= 0
+        && isStr(data.paymentDate, 8, 20)
+        && data.paymentMethod in ['cash', 'upi', 'bank', 'other']
+        && isStr(data.receiptNumber, 4, 40)
+        && isStr(data.notes, 0, 500)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPasswordVaultEntry(data) {
+      return data.keys().hasAll([
+          'userId', 'accountName', 'category', 'isFavorite',
+          'encryptedPayload', 'iv', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'accountName', 'category', 'isFavorite',
+          'encryptedPayload', 'iv', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isStr(data.accountName, 1, 120)
+        && isStr(data.category, 1, 60)
+        && data.isFavorite is bool
+        && isStr(data.encryptedPayload, 16, 16000)
+        && isStr(data.iv, 12, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEncryptedDocument(data) {
+      return data.keys().hasAll([
+          'userId', 'title', 'category', 'fileName', 'mimeType',
+          'originalSize', 'docDate', 'encryptedDescription', 'descriptionIv',
+          'encryptedContent', 'contentIv', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'title', 'category', 'fileName', 'mimeType',
+          'originalSize', 'docDate', 'encryptedDescription', 'descriptionIv',
+          'encryptedContent', 'contentIv', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isStr(data.title, 1, 140)
+        && isStr(data.category, 1, 60)
+        && isStr(data.fileName, 1, 180)
+        && isStr(data.mimeType, 1, 100)
+        && data.originalSize is number
+        && data.originalSize >= 0
+        && data.originalSize <= 700000
+        && isStr(data.docDate, 8, 20)
+        && isStr(data.encryptedDescription, 0, 8000)
+        && isStr(data.descriptionIv, 0, 64)
+        && isStr(data.encryptedContent, 16, 900000)
+        && isStr(data.contentIv, 12, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSecurityEvent(data) {
+      return data.keys().hasAll([
+          'userId', 'eventType', 'deviceName', 'details', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'eventType', 'deviceName', 'details', 'createdAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.eventType in [
+          'account_created', 'pin_changed', 'pin_failed', 'qr_verified',
+          'qr_regenerated', 'vault_configured', 'vault_unlocked',
+          'biometric_updated', 'device_registered', 'recovery_used'
+        ]
+        && isStr(data.deviceName, 0, 120)
+        && isStr(data.details, 0, 300)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserSettings(data) {
+      return data.keys().hasAll([
+          'userId', 'autoLockMinutes', 'lockOnBackground', 'clipboardClearSeconds',
+          'currencySymbol', 'defaultInterestMethod', 'notificationsEnabled',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'autoLockMinutes', 'lockOnBackground', 'clipboardClearSeconds',
+          'currencySymbol', 'defaultInterestMethod', 'notificationsEnabled',
+          'uiDensity', 'aboutCreator', 'aboutWebsite', 'aboutContact',
+          'aboutAiModel', 'aboutPromptSource', 'aboutPromptInfo', 'aboutVersion',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.autoLockMinutes is number
+        && data.autoLockMinutes >= 1
+        && data.autoLockMinutes <= 60
+        && data.lockOnBackground is bool
+        && data.clipboardClearSeconds is number
+        && data.clipboardClearSeconds >= 10
+        && data.clipboardClearSeconds <= 300
+        && isStr(data.currencySymbol, 1, 6)
+        && data.defaultInterestMethod in ['simple', 'compound']
+        && data.notificationsEnabled is bool
+        && (!('uiDensity' in data) || data.uiDensity in ['comfortable', 'compact'])
+        && (!('aboutCreator' in data) || isStr(data.aboutCreator, 0, 120))
+        && (!('aboutWebsite' in data) || isStr(data.aboutWebsite, 0, 240))
+        && (!('aboutContact' in data) || isStr(data.aboutContact, 0, 240))
+        && (!('aboutAiModel' in data) || isStr(data.aboutAiModel, 0, 120))
+        && (!('aboutPromptSource' in data) || isStr(data.aboutPromptSource, 0, 120))
+        && (!('aboutPromptInfo' in data) || isStr(data.aboutPromptInfo, 0, 600))
+        && (!('aboutVersion' in data) || isStr(data.aboutVersion, 0, 32))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================
+    // 1. Users Collection (Strict PII Isolation)
+    // =========================================================
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && request.auth.uid == userId
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().rikzenId == existing().rikzenId
+        && incoming().issuedAt == existing().issuedAt
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update Profile Info
+          incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'mobile', 'photoDataUrl', 'updatedAt'])
+          // Action: Rotate / Upgrade QR Credential
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'qrCredentialHash', 'qrCredentialSalt', 'qrVersion', 'qrLookupId', 'updatedAt'
+          ])
+          // Action: Configure or Re-wrap Vault Master Key
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'vaultConfigured', 'vaultKeyWrapped', 'vaultKeyIv', 'vaultKeySalt',
+            'recoveryWrappedMek', 'recoveryWrappedIv', 'recoveryMekSalt', 'updatedAt'
+          ])
+          // Action: Rotate Recovery Key & Re-wrap Recovery MEK
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'recoveryHash', 'recoverySalt', 'recoveryWrappedMek', 'recoveryWrappedIv', 'recoveryMekSalt', 'updatedAt'
+          ])
+          // Action: Update Biometric Preference
+          || incoming().diff(existing()).affectedKeys().hasOnly(['biometricEnabled', 'biometricCredentialId', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && existing().userId == request.auth.uid;
+    }
+
+    // =========================================================
+    // 2. QR Credentials (Owner-isolated, zero enumeration)
+    // =========================================================
+    match /qr_credentials/{lookupId} {
+      allow get: if isSignedIn() && isValidId(lookupId) && existing().userId == request.auth.uid;
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(lookupId)
+        && lookupId.size() == 64
+        && isValidQrCredential(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(lookupId)
+        && isValidQrCredential(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().rikzenId == existing().rikzenId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(lookupId)
+        && existing().userId == request.auth.uid;
+    }
+
+    // =========================================================
+    // 3. Trusted Devices Collection
+    // =========================================================
+    match /devices/{deviceId} {
+      allow get: if isSignedIn() && isValidId(deviceId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(deviceId)
+        && isValidTrustedDevice(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(deviceId)
+        && isValidTrustedDevice(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().deviceKey == existing().deviceKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'trusted', 'biometricRegistered', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(deviceId)
+        && existing().userId == request.auth.uid;
+    }
+
+    // =========================================================
+    // 4. Financial Records Collection (Interest & Udhar)
+    // =========================================================
+    match /financial_records/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(recordId)
+        && isValidFinancialRecord(incoming())
+        && incoming().principalRepaid == 0
+        && incoming().interestPaid == 0
+        && incoming().totalRepaid == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(recordId)
+        && isValidFinancialRecord(incoming())
+        && existing().userId == request.auth.uid
+        && existing().status != 'paid'
+        && incoming().userId == existing().userId
+        && incoming().recordType == existing().recordType
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().principalAmount == existing().principalAmount
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'principalRepaid', 'interestPaid', 'totalRepaid', 'status', 'updatedAt'
+            ])
+          )
+          || (
+            (existing().totalRepaid == 0 || incoming().principalAmount == existing().principalAmount)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'direction', 'personName', 'mobile', 'personPhoto', 'principalAmount',
+              'interestRate', 'ratePeriod', 'calcMethod', 'startDate', 'dueDate',
+              'notes', 'status', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(recordId)
+        && existing().userId == request.auth.uid;
+    }
+
+    // =========================================================
+    // 5. Payments Collection (Immutable Receipts)
+    // =========================================================
+    match /payments/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(paymentId)
+        && isValidPaymentRecord(incoming())
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/financial_records/$(incoming().recordId))
+        && get(/databases/$(database)/documents/financial_records/$(incoming().recordId)).data.userId == request.auth.uid;
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(paymentId)
+        && existing().userId == request.auth.uid;
+    }
+
+    // =========================================================
+    // 6. Password Vault Collection (Encrypted Ciphertext Only)
+    // =========================================================
+    match /password_vault/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(entryId)
+        && isValidPasswordVaultEntry(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(entryId)
+        && isValidPasswordVaultEntry(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'accountName', 'category', 'isFavorite', 'encryptedPayload', 'iv', 'updatedAt'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['isFavorite', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(entryId)
+        && existing().userId == request.auth.uid;
+    }
+
+    // =========================================================
+    // 7. Document Safe Collection (Encrypted Ciphertext Only)
+    // =========================================================
+    match /documents/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(docId)
+        && isValidEncryptedDocument(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(docId)
+        && isValidEncryptedDocument(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'docDate', 'encryptedDescription', 'descriptionIv', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(docId)
+        && existing().userId == request.auth.uid;
+    }
+
+    // =========================================================
+    // 8. Security Events Collection (Immutable Audit Trail)
+    // =========================================================
+    match /security_events/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(eventId)
+        && isValidSecurityEvent(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(eventId)
+        && existing().userId == request.auth.uid;
+    }
+
+    // =========================================================
+    // 9. User Settings Collection
+    // =========================================================
+    match /settings/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserSettings(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserSettings(incoming())
+        && request.auth.uid == userId
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'autoLockMinutes', 'lockOnBackground', 'clipboardClearSeconds',
+          'currencySymbol', 'defaultInterestMethod', 'notificationsEnabled',
+          'uiDensity', 'aboutCreator', 'aboutWebsite', 'aboutContact',
+          'aboutAiModel', 'aboutPromptSource', 'aboutPromptInfo', 'aboutVersion',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && existing().userId == request.auth.uid;
+    }
+  }
+}
