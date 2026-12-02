@@ -126,78 +126,7 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidFinancialRecord(data) {
-      return data.keys().hasAll([
-          'userId', 'recordType', 'direction', 'personName', 'mobile',
-          'personPhoto', 'principalAmount', 'interestRate', 'ratePeriod',
-          'calcMethod', 'startDate', 'dueDate', 'notes', 'principalRepaid',
-          'interestPaid', 'totalRepaid', 'status', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'userId', 'recordType', 'direction', 'personName', 'mobile',
-          'personPhoto', 'principalAmount', 'interestRate', 'ratePeriod',
-          'calcMethod', 'startDate', 'dueDate', 'notes', 'principalRepaid',
-          'interestPaid', 'totalRepaid', 'status', 'createdAt', 'updatedAt'
-        ])
-        && isValidId(data.userId)
-        && data.userId == request.auth.uid
-        && data.recordType in ['interest', 'udhar']
-        && data.direction in ['lent', 'borrowed']
-        && isStr(data.personName, 1, 120)
-        && isStr(data.mobile, 0, 24)
-        && isStr(data.personPhoto, 0, 180000)
-        && data.principalAmount is number
-        && data.principalAmount > 0
-        && data.principalAmount <= 1000000000
-        && data.interestRate is number
-        && data.interestRate >= 0
-        && data.interestRate <= 500
-        && data.ratePeriod in ['monthly', 'annual', 'none']
-        && data.calcMethod in ['simple', 'compound', 'none']
-        && isStr(data.startDate, 8, 20)
-        && isStr(data.dueDate, 0, 20)
-        && isStr(data.notes, 0, 1000)
-        && data.principalRepaid is number
-        && data.principalRepaid >= 0
-        && data.principalRepaid <= data.principalAmount + 0.01
-        && data.interestPaid is number
-        && data.interestPaid >= 0
-        && data.totalRepaid is number
-        && data.totalRepaid >= 0
-        && data.status in ['active', 'partial', 'paid', 'overdue']
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
-    }
 
-    function isValidPaymentRecord(data) {
-      return data.keys().hasAll([
-          'userId', 'recordId', 'recordType', 'personName', 'amount',
-          'principalPortion', 'interestPortion', 'paymentDate',
-          'paymentMethod', 'receiptNumber', 'notes', 'createdAt'
-        ])
-        && data.keys().hasOnly([
-          'userId', 'recordId', 'recordType', 'personName', 'amount',
-          'principalPortion', 'interestPortion', 'paymentDate',
-          'paymentMethod', 'receiptNumber', 'notes', 'createdAt'
-        ])
-        && isValidId(data.userId)
-        && data.userId == request.auth.uid
-        && isValidId(data.recordId)
-        && data.recordType in ['interest', 'udhar']
-        && isStr(data.personName, 1, 120)
-        && data.amount is number
-        && data.amount > 0
-        && data.amount <= 1000000000
-        && data.principalPortion is number
-        && data.principalPortion >= 0
-        && data.interestPortion is number
-        && data.interestPortion >= 0
-        && isStr(data.paymentDate, 8, 20)
-        && data.paymentMethod in ['cash', 'upi', 'bank', 'other']
-        && isStr(data.receiptNumber, 4, 40)
-        && isStr(data.notes, 0, 500)
-        && data.createdAt is timestamp;
-    }
 
     function isValidPasswordVaultEntry(data) {
       return data.keys().hasAll([
@@ -294,6 +223,12 @@ service cloud.firestore {
         && data.notificationsEnabled is bool
         && (!('voiceWelcomeEnabled' in data) || data.voiceWelcomeEnabled is bool)
         && (!('uiDensity' in data) || data.uiDensity in ['comfortable', 'compact'])
+        && (!('companyName' in data) || isStr(data.companyName, 0, 120))
+        && (!('ownerName' in data) || isStr(data.ownerName, 0, 120))
+        && (!('companyLogo' in data) || isStr(data.companyLogo, 0, 180000))
+        && (!('companyContact' in data) || isStr(data.companyContact, 0, 40))
+        && (!('companyEmail' in data) || isStr(data.companyEmail, 0, 120))
+        && (!('companyWebsite' in data) || isStr(data.companyWebsite, 0, 240))
         && (!('aboutCreator' in data) || isStr(data.aboutCreator, 0, 120))
         && (!('aboutWebsite' in data) || isStr(data.aboutWebsite, 0, 240))
         && (!('aboutContact' in data) || isStr(data.aboutContact, 0, 240))
@@ -310,9 +245,9 @@ service cloud.firestore {
           'userId', 'projectName', 'description', 'websiteURL', 'image',
           'category', 'status', 'hostingPlatform', 'notes', 'createdAt', 'updatedAt'
         ])
-        && data.keys().hasOnly([
+        && data.keys().hasAny([
           'userId', 'projectName', 'description', 'websiteURL', 'image',
-          'category', 'status', 'hostingPlatform', 'notes', 'createdAt', 'updatedAt'
+          'category', 'status', 'hostingPlatform', 'notes', 'netlify', 'aiStudio', 'chatgpt', 'firebase', 'github', 'adminLogin', 'otherPlatforms', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.userId)
         && data.userId == request.auth.uid
@@ -346,6 +281,28 @@ service cloud.firestore {
         && isStr(data.platformURL, 0, 240)
         && isStr(data.projectURL, 0, 240)
         && isStr(data.notes, 0, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUdharReminder(data) {
+      return data.keys().hasAll([
+          'userId', 'personName', 'mobile', 'amount', 'dateGiven', 'returnDate', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'personName', 'mobile', 'amount', 'dateGiven', 'returnDate', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isStr(data.personName, 1, 120)
+        && isStr(data.mobile, 0, 24)
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 1000000000
+        && isStr(data.dateGiven, 8, 30)
+        && isStr(data.returnDate, 8, 30)
+        && isStr(data.notes, 0, 1000)
+        && data.status in ['pending', 'settled']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -460,73 +417,7 @@ service cloud.firestore {
         && existing().userId == request.auth.uid;
     }
 
-    // =========================================================
-    // 4. Financial Records Collection (Interest & Udhar)
-    // =========================================================
-    match /financial_records/{recordId} {
-      allow get: if isSignedIn() && isValidId(recordId) && existing().userId == request.auth.uid;
-      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
 
-      allow create: if isVerifiedUser()
-        && isValidId(recordId)
-        && isValidFinancialRecord(incoming())
-        && incoming().principalRepaid == 0
-        && incoming().interestPaid == 0
-        && incoming().totalRepaid == 0
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-
-      allow update: if isVerifiedUser()
-        && isValidId(recordId)
-        && isValidFinancialRecord(incoming())
-        && existing().userId == request.auth.uid
-        && existing().status != 'paid'
-        && incoming().userId == existing().userId
-        && incoming().recordType == existing().recordType
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && (
-          (
-            incoming().principalAmount == existing().principalAmount
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'principalRepaid', 'interestPaid', 'totalRepaid', 'status', 'updatedAt'
-            ])
-          )
-          || (
-            (existing().totalRepaid == 0 || incoming().principalAmount == existing().principalAmount)
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'direction', 'personName', 'mobile', 'personPhoto', 'principalAmount',
-              'interestRate', 'ratePeriod', 'calcMethod', 'startDate', 'dueDate',
-              'notes', 'status', 'updatedAt'
-            ])
-          )
-        );
-
-      allow delete: if isVerifiedUser()
-        && isValidId(recordId)
-        && existing().userId == request.auth.uid;
-    }
-
-    // =========================================================
-    // 5. Payments Collection (Immutable Receipts)
-    // =========================================================
-    match /payments/{paymentId} {
-      allow get: if isSignedIn() && isValidId(paymentId) && existing().userId == request.auth.uid;
-      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
-
-      allow create: if isVerifiedUser()
-        && isValidId(paymentId)
-        && isValidPaymentRecord(incoming())
-        && incoming().createdAt == request.time
-        && exists(/databases/$(database)/documents/financial_records/$(incoming().recordId))
-        && get(/databases/$(database)/documents/financial_records/$(incoming().recordId)).data.userId == request.auth.uid;
-
-      allow update: if false;
-
-      allow delete: if isVerifiedUser()
-        && isValidId(paymentId)
-        && existing().userId == request.auth.uid;
-    }
 
     // =========================================================
     // 6. Password Vault Collection (Encrypted Ciphertext Only)
@@ -657,6 +548,33 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser()
         && isValidId(accountId)
+        && existing().userId == request.auth.uid;
+    }
+
+    // =========================================================
+    // 11. Udhar Reminders Collection
+    // =========================================================
+    match /udhar_reminders/{reminderId} {
+      allow get: if isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn();
+
+      allow create: if isVerifiedUser()
+        && isValidId(reminderId)
+        && isValidUdharReminder(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(reminderId)
+        && isValidUdharReminder(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedUser()
+        && isValidId(reminderId)
         && existing().userId == request.auth.uid;
     }
 

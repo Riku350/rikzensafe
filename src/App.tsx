@@ -2,13 +2,13 @@ import React, { useState } from 'react';
 import {
   CreditCard,
   Home,
-  ReceiptIndianRupee,
   Settings,
   X,
   Sparkles,
   Download,
   ArrowRight,
   FolderGit2,
+  HandCoins,
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SafeProvider, useSafe } from './context/SafeContext';
@@ -16,19 +16,19 @@ import { RikzenLogo } from './components/RikzenLogo';
 import { AuthOnboarding } from './components/AuthOnboarding';
 import { AppLockScreen } from './components/AppLockScreen';
 import { DashboardView } from './components/DashboardView';
-import { HisaabView } from './components/HisaabView';
 import { ProjectsView } from './components/ProjectsView';
+import { UdharView } from './components/UdharView';
 import { DigitalIdView } from './components/DigitalIdView';
 import { SettingsView } from './components/SettingsView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { downloadIdCardPng } from './lib/idCard';
-import type { FinancialRecord, HisaabSubTab, NavTab } from './types';
+import type { NavTab } from './types';
 
 const NAV_ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'home', label: 'Home', icon: Home },
-  { id: 'hisaab', label: 'Hisaab', icon: ReceiptIndianRupee },
   { id: 'projects', label: 'Projects', icon: FolderGit2 },
+  { id: 'udhar', label: 'Udhar', icon: HandCoins },
   { id: 'id', label: 'My ID', icon: CreditCard },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
@@ -49,33 +49,6 @@ const AppShell: React.FC = () => {
   } = useSafe();
 
   const [activeTab, setActiveTab] = useState<NavTab>('home');
-  const [hisaabSubTab, setHisaabSubTab] = useState<HisaabSubTab>('interest');
-
-  const [externalAddFinancial, setExternalAddFinancial] = useState<{
-    type: 'interest' | 'udhar';
-    nonce: number;
-  } | null>(null);
-  const [externalPayRecord, setExternalPayRecord] = useState<{
-    record: FinancialRecord | null;
-    nonce: number;
-  } | null>(null);
-
-  const handleQuickAddFinancial = (type: 'interest' | 'udhar') => {
-    setHisaabSubTab(type);
-    setActiveTab('hisaab');
-    setExternalAddFinancial({ type, nonce: Date.now() });
-  };
-
-  const handleQuickRecordPayment = (record?: FinancialRecord) => {
-    if (record) setHisaabSubTab(record.recordType);
-    setActiveTab('hisaab');
-    setExternalPayRecord({ record: record ?? null, nonce: Date.now() });
-  };
-
-  const handleOpenHisaabTab = (sub: HisaabSubTab) => {
-    setHisaabSubTab(sub);
-    setActiveTab('hisaab');
-  };
 
   // Loading Skeleton
   if (!authReady || (firebaseUser && profileLoading)) {
@@ -261,23 +234,9 @@ const AppShell: React.FC = () => {
 
         {/* Active View Canvas */}
         <main className={`flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 ${isCompact ? 'pt-3 pb-20 lg:pb-8' : 'pt-5 sm:pt-7 pb-24 lg:pb-10'}`}>
-           {activeTab === 'home' && (
-            <DashboardView
-              onNavigate={setActiveTab}
-              onQuickAddFinancial={handleQuickAddFinancial}
-              onQuickRecordPayment={handleQuickRecordPayment}
-              onOpenHisaabTab={handleOpenHisaabTab}
-            />
-          )}
-          {activeTab === 'hisaab' && (
-            <HisaabView
-              activeSubTab={hisaabSubTab}
-              onChangeSubTab={setHisaabSubTab}
-              externalAddTrigger={externalAddFinancial}
-              externalPayRecord={externalPayRecord}
-            />
-          )}
+          {activeTab === 'home' && <DashboardView onNavigate={setActiveTab} />}
           {activeTab === 'projects' && <ProjectsView />}
+          {activeTab === 'udhar' && <UdharView />}
           {activeTab === 'id' && <DigitalIdView />}
           {activeTab === 'settings' && <SettingsView />}
         </main>

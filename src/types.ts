@@ -1,7 +1,6 @@
 import { Timestamp } from 'firebase/firestore';
 
-export type NavTab = 'home' | 'hisaab' | 'projects' | 'id' | 'settings';
-export type HisaabSubTab = 'interest' | 'udhar';
+export type NavTab = 'home' | 'projects' | 'udhar' | 'id' | 'settings';
 
 export interface UserProfile {
   userId: string;
@@ -55,51 +54,6 @@ export interface TrustedDevice {
   updatedAt?: Timestamp;
 }
 
-export type FinancialRecordType = 'interest' | 'udhar';
-export type FinancialDirection = 'lent' | 'borrowed';
-export type RatePeriod = 'monthly' | 'annual' | 'none';
-export type InterestCalcMethod = 'simple' | 'compound' | 'none';
-export type FinancialStatus = 'active' | 'partial' | 'paid' | 'overdue';
-
-export interface FinancialRecord {
-  id: string;
-  userId: string;
-  recordType: FinancialRecordType;
-  direction: FinancialDirection;
-  personName: string;
-  mobile: string;
-  personPhoto: string;
-  principalAmount: number;
-  interestRate: number;
-  ratePeriod: RatePeriod;
-  calcMethod: InterestCalcMethod;
-  startDate: string;
-  dueDate: string;
-  notes: string;
-  principalRepaid: number;
-  interestPaid: number;
-  totalRepaid: number;
-  status: FinancialStatus;
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
-}
-
-export interface PaymentRecord {
-  id: string;
-  userId: string;
-  recordId: string;
-  recordType: FinancialRecordType;
-  personName: string;
-  amount: number;
-  principalPortion: number;
-  interestPortion: number;
-  paymentDate: string;
-  paymentMethod: 'cash' | 'upi' | 'bank' | 'other';
-  receiptNumber: string;
-  notes: string;
-  createdAt?: Timestamp;
-}
-
 export type SecurityEventType =
   | 'account_created'
   | 'pin_changed'
@@ -120,6 +74,74 @@ export interface SecurityEvent {
   createdAt?: Timestamp;
 }
 
+export interface NetlifyDetails {
+  accountEmail: string;
+  loginEmail: string;
+  siteName: string;
+  siteUrl: string;
+  dashboardUrl: string;
+  projectId: string;
+  notes: string;
+}
+
+export interface AiStudioDetails {
+  accountEmail: string;
+  loginEmail: string;
+  projectName: string;
+  projectLink: string;
+  modelUsed: string;
+  notes: string;
+}
+
+export interface ChatGptDetails {
+  accountEmail: string;
+  loginEmail: string;
+  modelUsed: string;
+  projectName: string;
+  projectLink: string;
+  promptsUsed: string;
+  notes: string;
+}
+
+export interface FirebaseProjectDetails {
+  accountEmail: string;
+  loginEmail: string;
+  projectName: string;
+  projectId: string;
+  consoleLink: string;
+  databaseType: string;
+  storageInfo: string;
+  notes: string;
+}
+
+export interface GithubDetails {
+  accountEmail: string;
+  username: string;
+  repoName: string;
+  repoUrl: string;
+  projectLink: string;
+  notes: string;
+}
+
+export interface AdminLoginDetails {
+  loginUrl: string;
+  loginEmail: string;
+  username: string;
+  notes: string;
+  hasPassword?: boolean;
+}
+
+export interface OtherPlatformEntry {
+  id: string;
+  name: string;
+  url: string;
+  accountEmail: string;
+  loginEmail: string;
+  username: string;
+  projectId: string;
+  notes: string;
+}
+
 export interface UserSettings {
   userId: string;
   autoLockMinutes: number;
@@ -130,6 +152,12 @@ export interface UserSettings {
   notificationsEnabled: boolean;
   voiceWelcomeEnabled?: boolean;
   uiDensity?: 'comfortable' | 'compact';
+  companyName?: string;
+  ownerName?: string;
+  companyLogo?: string;
+  companyContact?: string;
+  companyEmail?: string;
+  companyWebsite?: string;
   aboutCreator?: string;
   aboutWebsite?: string;
   aboutContact?: string;
@@ -154,9 +182,17 @@ export interface Project {
   status: ProjectStatus;
   hostingPlatform: string;
   notes: string;
+  netlify?: NetlifyDetails;
+  aiStudio?: AiStudioDetails;
+  chatgpt?: ChatGptDetails;
+  firebase?: FirebaseProjectDetails;
+  github?: GithubDetails;
+  adminLogin?: AdminLoginDetails;
+  otherPlatforms?: OtherPlatformEntry[];
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
+
 
 export type PlatformType =
   | 'google_aistudio'
@@ -187,4 +223,18 @@ export interface ToastMessage {
   id: string;
   type: 'success' | 'error' | 'info' | 'warning';
   message: string;
+}
+
+export interface UdharReminder {
+  id: string;
+  userId: string;
+  personName: string;
+  mobile: string;
+  amount: number;
+  dateGiven: string;
+  returnDate: string;
+  notes: string;
+  status: 'pending' | 'settled';
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
 }

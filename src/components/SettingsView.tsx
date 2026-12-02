@@ -23,7 +23,13 @@ import {
 import { useSafe } from '../context/SafeContext';
 import { PWAInstallButton } from './PWAInstallButton';
 import { compressImageToDataUrl } from '../lib/imageUtils';
-import { exportFinancialRecordsCsv, todayIsoDate } from '../lib/finance';
+function todayIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 function isSafeUrl(raw: string): boolean {
   try {
@@ -39,8 +45,6 @@ export const SettingsView: React.FC = () => {
     profile,
     settings,
     devices,
-    financialRecords,
-    payments,
     securityEvents,
     currentDeviceKey,
     biometricSupported,
@@ -153,10 +157,7 @@ export const SettingsView: React.FC = () => {
       app: 'RIKZEN SAFE',
       exportedAt: new Date().toISOString(),
       rikzenId: profile.rikzenId,
-      financialRecordsCount: financialRecords.length,
-      paymentsCount: payments.length,
-      financialRecords: financialRecords.map(({ id, ...rest }) => ({ id, ...rest })),
-      payments: payments.map(({ id, ...rest }) => ({ id, ...rest })),
+      profileName: profile.fullName,
     };
     const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);

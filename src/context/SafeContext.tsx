@@ -61,12 +61,6 @@ import {
   registerBiometricCredential,
 } from '../lib/biometrics';
 import {
-  calculateRecordFinancials,
-  generateReceiptNumber,
-  roundCurrency,
-  todayIsoDate,
-} from '../lib/finance';
-import {
   clearLocalQrSecret,
   getLocalQrSecret,
   parseQrIdentityPayload,
@@ -74,13 +68,7 @@ import {
   type ParsedRikzenQr,
 } from '../lib/idCard';
 import type {
-  FinancialDirection,
-  FinancialRecord,
-  FinancialRecordType,
-  InterestCalcMethod,
-  PaymentRecord,
   QrCredentialRecord,
-  RatePeriod,
   SecurityEvent,
   SecurityEventType,
   ToastMessage,
@@ -89,6 +77,7 @@ import type {
   UserSettings,
   Project,
   ProjectAccount,
+  UdharReminder,
 } from '../types';
 
 export interface GoogleSignInOutcome {
@@ -104,34 +93,31 @@ export interface SafeContextValue {
   profile: UserProfile | null;
   settings: UserSettings | null;
   devices: TrustedDevice[];
-  financialRecords: FinancialRecord[];
-  payments: PaymentRecord[];
   securityEvents: SecurityEvent[];
   projects: Project[];
   projectAccounts: ProjectAccount[];
+  udharReminders: UdharReminder[];
   createProject: (input: Omit<Project, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
   updateProject: (id: string, updates: Partial<Omit<Project, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
   createProjectAccount: (input: Omit<ProjectAccount, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
   updateProjectAccount: (id: string, updates: Partial<Omit<ProjectAccount, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => Promise<void>;
   deleteProjectAccount: (id: string) => Promise<void>;
+  createUdharReminder: (input: Omit<UdharReminder, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
+  updateUdharReminder: (id: string, updates: Partial<Omit<UdharReminder, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => Promise<void>;
+  deleteUdharReminder: (id: string) => Promise<void>;
   currentDeviceKey: string;
   isCurrentDeviceTrusted: boolean;
   biometricSupported: boolean;
-  // QR credential secret for rendering the authenticated user's active card
   activeQrSecret: string | null;
-  // Onboarding card handoff state (prevents reload or premature unmount)
   onboardingCardPreview: UserProfile | null;
   dismissOnboardingCardPreview: () => void;
-  // QR Application Lock state
   isLocked: boolean;
   unlockAppWithQr: (scanned: ParsedRikzenQr) => Promise<{ ok: boolean; error?: string }>;
   lockApp: () => void;
-  // Toast notifications
   toasts: ToastMessage[];
   pushToast: (type: ToastMessage['type'], message: string) => void;
   dismissToast: (id: string) => void;
-  // Fixed Google Sign-In & Onboarding
   startCreateAccountGoogleSignIn: () => Promise<GoogleSignInOutcome>;
   verifyAndLoginWithQr: (
     scanned: ParsedRikzenQr
@@ -152,49 +138,6 @@ export interface SafeContextValue {
     qrSecretToken: string;
   }) => Promise<UserProfile>;
   regenerateDigitalIdCard: () => Promise<string>;
-  // Financial Ledger CRUD (100% preserved)
-  createFinancialRecord: (input: {
-    recordType: FinancialRecordType;
-    direction: FinancialDirection;
-    personName: string;
-    mobile: string;
-    personPhoto: string;
-    principalAmount: number;
-    interestRate: number;
-    ratePeriod: RatePeriod;
-    calcMethod: InterestCalcMethod;
-    startDate: string;
-    dueDate: string;
-    notes: string;
-  }) => Promise<string>;
-  updateFinancialRecord: (
-    recordId: string,
-    updates: {
-      direction: FinancialDirection;
-      personName: string;
-      mobile: string;
-      personPhoto: string;
-      principalAmount: number;
-      interestRate: number;
-      ratePeriod: RatePeriod;
-      calcMethod: InterestCalcMethod;
-      startDate: string;
-      dueDate: string;
-      notes: string;
-      status: 'active' | 'partial' | 'paid' | 'overdue';
-    }
-  ) => Promise<void>;
-  deleteFinancialRecord: (recordId: string) => Promise<void>;
-  recordPayment: (input: {
-    record: FinancialRecord;
-    principalPortion: number;
-    interestPortion: number;
-    paymentDate: string;
-    paymentMethod: 'cash' | 'upi' | 'bank' | 'other';
-    notes: string;
-    markSettled?: boolean;
-  }) => Promise<PaymentRecord>;
-  // Profile, Devices, Biometrics, Settings, Recovery, Deletion
   updateProfileInfo: (input: {
     fullName: string;
     mobile: string;
@@ -232,11 +175,10 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [devices, setDevices] = useState<TrustedDevice[]>([]);
-  const [financialRecords, setFinancialRecords] = useState<FinancialRecord[]>([]);
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [securityEvents, setSecurityEvents] = useState<SecurityEvent[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectAccounts, setProjectAccounts] = useState<ProjectAccount[]>([]);
+  const [udharReminders, setUdharReminders] = useState<UdharReminder[]>([]);
   const [biometricSupported, setBiometricSupported] = useState(false);
   const [activeQrSecret, setActiveQrSecret] = useState<string | null>(null);
   const [onboardingCardPreview, setOnboardingCardPreview] = useState<UserProfile | null>(null);
@@ -247,7 +189,6 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return elapsedMinutes > 10;
   });
 
-  // Smart auto-lock & background timeout synchronizer
   useEffect(() => {
     if (!settings) return;
     const lastActive = sessionStorage.getItem('rikzen_last_active');
@@ -299,17 +240,10 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const dismissOnboardingCardPreview = useCallback(() => {
-    setOnboardingCardPreview(null);
-  }, []);
-
-  const currentDeviceKey = useMemo(() => getOrCreateLocalDeviceKey(), []);
-  const currentDeviceMeta = useMemo(() => detectDeviceMetadata(), []);
-
   const pushToast = useCallback((type: ToastMessage['type'], message: string) => {
     const id = generateSafeId('toast');
-    setToasts((prev) => [...prev.slice(-3), { id, type, message }]);
-    window.setTimeout(() => {
+    setToasts((prev) => [...prev, { id, type, message }]);
+    setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4500);
   }, []);
@@ -318,1090 +252,542 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  const currentDeviceKey = useMemo(() => getOrCreateLocalDeviceKey(), []);
+
   useEffect(() => {
     void isPlatformBiometricSupported().then(setBiometricSupported);
   }, []);
-
-  const logSecurityEvent = useCallback(
-    async (eventType: SecurityEventType, details: string) => {
-      const uid = auth.currentUser?.uid;
-      if (!uid) return;
-      const eventId = generateSafeId('evt');
-      try {
-        await setDoc(doc(db, 'security_events', eventId), {
-          userId: uid,
-          eventType,
-          deviceName: currentDeviceMeta.deviceName.slice(0, 120),
-          details: details.slice(0, 300),
-          createdAt: serverTimestamp(),
-        });
-      } catch {
-        // Non-blocking audit write
-      }
-    },
-    [currentDeviceMeta.deviceName]
-  );
-
-  // Firebase Auth state listener + clean Google redirect completion
-  useEffect(() => {
-    let mounted = true;
-    let unsubAuth: (() => void) | null = null;
-
-    const initAuth = async () => {
-      const redirectResult = await resolveGoogleRedirectResult();
-      if (!mounted) return;
-
-      if (redirectResult.error) {
-        pushToast('error', redirectResult.error);
-      }
-
-      // If returning from a Google redirect initiated during QR scan or account sign-in
-      const pendingIntent = consumeRedirectIntent();
-      if (redirectResult.user && pendingIntent?.mode === 'qr' && pendingIntent.qrPayload) {
-        const parsedQr = parseQrIdentityPayload(pendingIntent.qrPayload);
-        if (parsedQr) {
-          // Validate QR against signed-in account right away
-          try {
-            const snap = await getDoc(doc(db, 'users', redirectResult.user.uid));
-            if (!snap.exists()) {
-              await signOut(auth);
-              pushToast(
-                'error',
-                'No existing RIKZEN SAFE account was found for that Google account.'
-              );
-            } else {
-              const existingProfile = snap.data() as UserProfile;
-              if (existingProfile.rikzenId !== parsedQr.rikzenId) {
-                await signOut(auth);
-                pushToast(
-                  'error',
-                  'This ID Card belongs to a different RIKZEN SAFE account.'
-                );
-              } else if (parsedQr.v === 2 && parsedQr.qrSecretToken) {
-                saveLocalQrSecret(
-                  existingProfile.rikzenId,
-                  parsedQr.qrVersion,
-                  parsedQr.qrSecretToken
-                );
-                setActiveQrSecret(parsedQr.qrSecretToken);
-                pushToast('success', `Welcome back, ${existingProfile.fullName}.`);
-              }
-            }
-          } catch {
-            // Fall through to standard listener
-          }
-        }
-      }
-
-      unsubAuth = onAuthStateChanged(auth, (user) => {
-        if (!mounted) return;
-        setFirebaseUser(user);
-        setAuthReady(true);
-        if (!user) {
-          setProfile(null);
-          setSettings(null);
-          setDevices([]);
-          setFinancialRecords([]);
-          setPayments([]);
-          setSecurityEvents([]);
-          setProjects([]);
-          setProjectAccounts([]);
-          setActiveQrSecret(null);
-          setOnboardingCardPreview(null);
-          setProfileLoading(false);
-        } else {
-          setProfileLoading(true);
-        }
-      });
-    };
-
-    void initAuth();
-
-    return () => {
-      mounted = false;
-      if (unsubAuth) unsubAuth();
-    };
-  }, [pushToast]);
-
-  // Load & subscribe to user profile first (never hangs profileLoading on error!)
-  useEffect(() => {
-    if (!authReady || !firebaseUser) return;
-    const uid = firebaseUser.uid;
-    let active = true;
-
-    const unsubProfile = onSnapshot(
-      doc(db, 'users', uid),
-      (snap) => {
-        if (!active) return;
-        if (snap.exists()) {
-          const data = snap.data() as UserProfile;
-          setProfile(data);
-          const cached = getLocalQrSecret(data.rikzenId, data.qrVersion || 1);
-          setActiveQrSecret(cached);
-        } else {
-          setProfile(null);
-          setActiveQrSecret(null);
-        }
-        setProfileLoading(false);
-      },
-      (err) => {
-        if (!active) return;
-        setProfileLoading(false);
-        pushToast('error', 'Unable to sync profile. Please check your connection.');
-        console.error('Profile listener error:', err);
-      }
-    );
-
-    return () => {
-      active = false;
-      unsubProfile();
-    };
-  }, [authReady, firebaseUser, pushToast]);
-
-  // Attach user-scoped collection listeners ONLY once an existing profile is confirmed
-  useEffect(() => {
-    if (!authReady || !firebaseUser || !profile) return;
-    const uid = firebaseUser.uid;
-    const unsubs: (() => void)[] = [];
-
-    unsubs.push(
-      onSnapshot(
-        doc(db, 'settings', uid),
-        (snap) => {
-          setSettings(snap.exists() ? (snap.data() as UserSettings) : null);
-        },
-        (err) => console.error('Settings listener error:', err)
-      )
-    );
-
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'devices'), where('userId', '==', uid)),
-        (snap) => {
-          const items = snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<TrustedDevice, 'id'>),
-          }));
-          items.sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
-          setDevices(items);
-        },
-        (err) => console.error('Devices listener error:', err)
-      )
-    );
-
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'financial_records'), where('userId', '==', uid)),
-        (snap) => {
-          const items = snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<FinancialRecord, 'id'>),
-          }));
-          items.sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
-          setFinancialRecords(items);
-        },
-        (err) => console.error('Financial records listener error:', err)
-      )
-    );
-
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'payments'), where('userId', '==', uid)),
-        (snap) => {
-          const items = snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<PaymentRecord, 'id'>),
-          }));
-          items.sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
-          setPayments(items);
-        },
-        (err) => console.error('Payments listener error:', err)
-      )
-    );
-
-
-
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'security_events'), where('userId', '==', uid)),
-        (snap) => {
-          const items = snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<SecurityEvent, 'id'>),
-          }));
-          items.sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
-          setSecurityEvents(items.slice(0, 40));
-        },
-        (err) => console.error('Security events listener error:', err)
-      )
-    );
-
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'projects'), where('userId', '==', uid)),
-        (snap) => {
-          const items = snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<Project, 'id'>),
-          }));
-          items.sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
-          setProjects(items);
-        },
-        (err) => console.error('Projects listener error:', err)
-      )
-    );
-
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'project_accounts'), where('userId', '==', uid)),
-        (snap) => {
-          const items = snap.docs.map((d) => ({
-            id: d.id,
-            ...(d.data() as Omit<ProjectAccount, 'id'>),
-          }));
-          items.sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
-          setProjectAccounts(items);
-        },
-        (err) => console.error('Project accounts listener error:', err)
-      )
-    );
-
-    return () => {
-      unsubs.forEach((u) => u());
-    };
-  }, [authReady, firebaseUser, profile?.userId]);
-
-  // Register or heartbeat current device once user profile exists
-  useEffect(() => {
-    if (!firebaseUser || !profile) return;
-    const uid = firebaseUser.uid;
-    const deviceDocId = `${uid.slice(0, 12)}_${currentDeviceKey.slice(0, 36)}`;
-    const ref = doc(db, 'devices', deviceDocId);
-
-    const syncDevice = async () => {
-      try {
-        const snap = await getDoc(ref);
-        if (snap.exists()) {
-          await updateDoc(ref, { updatedAt: serverTimestamp() });
-        } else {
-          await setDoc(ref, {
-            userId: uid,
-            deviceKey: currentDeviceKey,
-            deviceName: currentDeviceMeta.deviceName.slice(0, 120),
-            platform: currentDeviceMeta.platform.slice(0, 80),
-            trusted: true,
-            biometricRegistered: false,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          await logSecurityEvent('device_registered', `Registered ${currentDeviceMeta.deviceName}`);
-        }
-      } catch {
-        // Non-blocking heartbeat
-      }
-    };
-    void syncDevice();
-  }, [firebaseUser, profile?.userId, currentDeviceKey, currentDeviceMeta, logSecurityEvent]);
-
-  const isCurrentDeviceTrusted = useMemo(() => {
-    const dev = devices.find((d) => d.deviceKey === currentDeviceKey);
-    return Boolean(dev?.trusted);
-  }, [devices, currentDeviceKey]);
-
-
-
-  /**
-   * Fixed Google Sign-In for "Create New Account":
-   * - Properly handles popups, persistence fallback, cancellations, and errors.
-   * - Checks Firestore immediately to prevent duplicate account creation.
-   * - If an account already exists for this Google UID, returns 'existing' and opens it directly.
-   */
-  const startCreateAccountGoogleSignIn = useCallback(async (): Promise<GoogleSignInOutcome> => {
-    const res = await performGoogleSignIn({ intent: { mode: 'create' } });
-    if (res.redirecting) {
-      return { status: 'redirecting' };
-    }
-    if (res.cancelled) {
-      return { status: 'cancelled' };
-    }
-    if (!res.user || res.error) {
-      const msg = res.error || 'Unable to sign in with Google. Please try again.';
-      return { status: 'error', error: msg };
-    }
-
-    try {
-      const existingSnap = await getDoc(doc(db, 'users', res.user.uid));
-      if (existingSnap.exists()) {
-        const existingProfile = existingSnap.data() as UserProfile;
-        setProfile(existingProfile);
-        setProfileLoading(false);
-        setIsLocked(false);
-        pushToast(
-          'success',
-          `Welcome back, ${existingProfile.fullName}. Opened your existing safe.`
-        );
-        return { status: 'existing', profile: existingProfile };
-      }
-      setProfile(null);
-      setProfileLoading(false);
-      return { status: 'new' };
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Unable to verify your account right now.';
-      return { status: 'error', error: msg };
-    }
-  }, [pushToast]);
-
-  /**
-   * Secure QR Old Account Login:
-   * 1. Verifies valid RIKZEN SAFE QR payload (no raw QR ever exposed).
-   * 2. Authenticates account ownership via Google OAuth (popup with automatic redirect fallback).
-   * 3. Verifies existing profile exists (never creates duplicate, never resets data).
-   * 4. Cryptographically verifies rikzenId + qrVersion + PBKDF2 hash + active qr_credentials record.
-   * 5. Opens existing account directly with all existing data intact.
-   */
-  const verifyAndLoginWithQr: SafeContextValue['verifyAndLoginWithQr'] = useCallback(
-    async (scanned: ParsedRikzenQr) => {
-      let currentUser = auth.currentUser;
-      if (!currentUser) {
-        const serializedQr = JSON.stringify(
-          scanned.v === 2
-            ? {
-                app: 'RIKZEN_SAFE',
-                v: 2,
-                id: scanned.rikzenId,
-                ver: scanned.qrVersion,
-                k: scanned.qrSecretToken,
-                iss: scanned.issuedAt,
-              }
-            : {
-                v: 1,
-                type: 'RIKZEN_SAFE_ID',
-                rikzenId: scanned.rikzenId,
-                uidHint: scanned.uidHint,
-                issuedAt: scanned.issuedAt,
-              }
-        );
-        const authRes = await performGoogleSignIn({
-          intent: { mode: 'qr', qrPayload: serializedQr },
-        });
-        if (authRes.redirecting) {
-          return { ok: false, redirecting: true };
-        }
-        if (authRes.cancelled) {
-          return { ok: false, cancelled: true, error: 'Verification was cancelled.' };
-        }
-        if (!authRes.user || authRes.error) {
-          return {
-            ok: false,
-            error: authRes.error || 'Account verification could not complete.',
-          };
-        }
-        currentUser = authRes.user;
-      }
-
-      try {
-        const userSnap = await getDoc(doc(db, 'users', currentUser.uid));
-        if (!userSnap.exists()) {
-          await signOut(auth);
-          return {
-            ok: false,
-            error:
-              'No existing RIKZEN SAFE account was found for this Google account. Select the Google account linked to your ID card.',
-          };
-        }
-
-        const existingProfile = userSnap.data() as UserProfile;
-        if (existingProfile.rikzenId !== scanned.rikzenId) {
-          await signOut(auth);
-          return {
-            ok: false,
-            error:
-              'This ID Card belongs to a different RIKZEN SAFE account. Please sign in with the matching account.',
-          };
-        }
-
-        if (existingProfile.accountStatus !== 'active') {
-          await signOut(auth);
-          return { ok: false, error: 'This account is currently restricted.' };
-        }
-
-        if (scanned.v === 2 && scanned.qrSecretToken) {
-          // Verify revocable QR credential version and salted cryptographic hash
-          if (
-            existingProfile.qrVersion &&
-            existingProfile.qrVersion !== scanned.qrVersion
-          ) {
-            await signOut(auth);
-            return {
-              ok: false,
-              error:
-                'This Digital ID Card has been replaced by a newer version. Please scan your latest ID Card.',
-            };
-          }
-
-          if (existingProfile.qrCredentialHash && existingProfile.qrCredentialSalt) {
-            const validHash = await verifySecretHash(
-              scanned.qrSecretToken,
-              existingProfile.qrCredentialSalt,
-              existingProfile.qrCredentialHash,
-              150000
-            );
-            if (!validHash) {
-              await signOut(auth);
-              return {
-                ok: false,
-                error: 'Invalid or tampered RIKZEN SAFE QR credential.',
-              };
-            }
-
-            const lookupId = await computeQrLookupId(scanned.rikzenId, scanned.qrSecretToken);
-            const credSnap = await getDoc(doc(db, 'qr_credentials', lookupId));
-            if (credSnap.exists()) {
-              const credData = credSnap.data() as QrCredentialRecord;
-              if (credData.status !== 'active' || credData.qrVersion !== scanned.qrVersion) {
-                await signOut(auth);
-                return {
-                  ok: false,
-                  error: 'This QR credential has been revoked. Please scan your latest ID Card.',
-                };
-              }
-            }
-          }
-
-          saveLocalQrSecret(existingProfile.rikzenId, scanned.qrVersion, scanned.qrSecretToken);
-          setActiveQrSecret(scanned.qrSecretToken);
-        } else if (scanned.v === 1) {
-          // Legacy v1 ID card verification
-          if (scanned.uidHint && !existingProfile.userId.startsWith(scanned.uidHint)) {
-            await signOut(auth);
-            return { ok: false, error: 'Legacy ID card verification mismatch.' };
-          }
-        }
-
-        setProfile(existingProfile);
-        setProfileLoading(false);
-        setIsLocked(false);
-        await logSecurityEvent(
-          'qr_verified',
-          `Verified existing account via RIKZEN Digital ID Card (v${scanned.qrVersion})`
-        );
-        pushToast('success', `Welcome back, ${existingProfile.fullName}.`);
-        return { ok: true, profile: existingProfile };
-      } catch (err) {
-        await signOut(auth).catch(() => {});
-        return {
-          ok: false,
-          error: err instanceof Error ? err.message : 'Unable to verify QR credential.',
-        };
-      }
-    },
-    [logSecurityEvent, pushToast]
-  );
-
-  const unlockAppWithQr = useCallback(
-    async (scanned: ParsedRikzenQr): Promise<{ ok: boolean; error?: string }> => {
-      if (!profile) return { ok: false, error: 'Profile not loaded.' };
-
-      if (scanned.rikzenId !== profile.rikzenId) {
-        return {
-          ok: false,
-          error: 'Invalid RIKZEN SAFE Card. Please scan your registered ID Card.',
-        };
-      }
-
-      if (scanned.v === 2 && scanned.qrSecretToken) {
-        if (profile.qrVersion && profile.qrVersion !== scanned.qrVersion) {
-          return {
-            ok: false,
-            error: 'This ID Card has been revoked. Please recover your account.',
-          };
-        }
-
-        if (profile.qrCredentialHash && profile.qrCredentialSalt) {
-          const validHash = await verifySecretHash(
-            scanned.qrSecretToken,
-            profile.qrCredentialSalt,
-            profile.qrCredentialHash,
-            150000
-          );
-          if (!validHash) {
-            return {
-              ok: false,
-              error: 'Invalid RIKZEN SAFE Card. Please scan your registered ID Card.',
-            };
-          }
-
-          const lookupId = await computeQrLookupId(scanned.rikzenId, scanned.qrSecretToken);
-          try {
-            const credSnap = await getDoc(doc(db, 'qr_credentials', lookupId));
-            if (credSnap.exists()) {
-              const credData = credSnap.data() as QrCredentialRecord;
-              if (credData.status !== 'active' || credData.qrVersion !== scanned.qrVersion) {
-                return {
-                  ok: false,
-                  error: 'This ID Card has been revoked. Please recover your account.',
-                };
-              }
-            }
-          } catch {
-            // Non-blocking read check
-          }
-        }
-
-        saveLocalQrSecret(profile.rikzenId, scanned.qrVersion, scanned.qrSecretToken);
-        setActiveQrSecret(scanned.qrSecretToken);
-      } else if (scanned.v === 1) {
-        if (scanned.uidHint && !profile.userId.startsWith(scanned.uidHint)) {
-          return {
-            ok: false,
-            error: 'Invalid RIKZEN SAFE Card. Please scan your registered ID Card.',
-          };
-        }
-      }
-
-      setIsLocked(false);
-      await logSecurityEvent('app_unlocked', `Unlocked app via Digital ID Card (v${scanned.qrVersion || 1})`);
-      pushToast('success', 'Safe unlocked successfully.');
-      return { ok: true };
-    },
-    [profile, logSecurityEvent, pushToast]
-  );
 
   const lockApp = useCallback(() => {
     setIsLocked(true);
   }, []);
 
-  const logout = useCallback(async () => {
-    setIsLocked(true);
-    await signOut(auth);
-    pushToast('info', 'Signed out securely.');
-  }, [pushToast]);
+  useEffect(() => {
+    let unsubs: (() => void)[] = [];
 
-  const completeOnboarding: SafeContextValue['completeOnboarding'] = useCallback(
-    async ({ fullName, mobile, photoDataUrl, rikzenId, recoveryKey, qrSecretToken }) => {
-      const user = auth.currentUser;
-      if (!user) throw new Error('Not signed in');
-      const uid = user.uid;
+    const unsubscribeAuth = onAuthStateChanged(auth, async (u) => {
+      for (const fn of unsubs) fn();
+      unsubs = [];
 
-      // Double-check against duplicate creation
-      const existingSnap = await getDoc(doc(db, 'users', uid));
-      if (existingSnap.exists()) {
-        const existingProfile = existingSnap.data() as UserProfile;
-        setProfile(existingProfile);
-        pushToast('info', 'Existing RIKZEN SAFE account found and loaded.');
-        return existingProfile;
+      setFirebaseUser(u);
+      if (!u) {
+        setProfile(null);
+        setSettings(null);
+        setDevices([]);
+        setSecurityEvents([]);
+        setProjects([]);
+        setProjectAccounts([]);
+        setUdharReminders([]);
+        setProfileLoading(false);
+        setAuthReady(true);
+        setActiveQrSecret(null);
+        return;
       }
 
-      const finalRikzenId = rikzenId || generateRikzenId();
-      const finalQrSecret = qrSecretToken || generateQrSecretToken();
-      const qrVersion = 1;
+      setProfileLoading(true);
+      try {
+        const userDocRef = doc(db, 'users', u.uid);
+        const userSnap = await getDoc(userDocRef);
 
-      const recoverySalt = generateSaltBase64(16);
-      const recoveryHash = await deriveVerificationHash(recoveryKey, recoverySalt, 150000);
+        if (userSnap.exists()) {
+          const pData = userSnap.data() as UserProfile;
+          setProfile(pData);
+          if (pData.rikzenId) {
+            const cachedSecret = getLocalQrSecret(pData.rikzenId, pData.qrVersion || 1);
+            if (cachedSecret) {
+              setActiveQrSecret(cachedSecret);
+            }
+          }
+        } else {
+          setProfile(null);
+        }
 
-      const qrCredentialSalt = generateSaltBase64(16);
-      const qrCredentialHash = await deriveVerificationHash(
-        finalQrSecret,
-        qrCredentialSalt,
-        150000
-      );
-      const qrLookupId = await computeQrLookupId(finalRikzenId, finalQrSecret);
+        unsubs.push(
+          onSnapshot(
+            doc(db, 'settings', u.uid),
+            (snap) => {
+              setSettings(snap.exists() ? (snap.data() as UserSettings) : null);
+            },
+            (err) => console.error('Settings listener error:', err)
+          )
+        );
 
-      const issuedAt = todayIsoDate();
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, 'devices'), where('userId', '==', u.uid)),
+            (snap) => {
+              const items = snap.docs.map((d) => ({
+                id: d.id,
+                ...(d.data() as Omit<TrustedDevice, 'id'>),
+              }));
+              items.sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
+              setDevices(items);
+            },
+            (err) => console.error('Devices listener error:', err)
+          )
+        );
 
-      const profileDocData = {
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, 'projects'), where('userId', '==', u.uid)),
+            (snap) => {
+              const items = snap.docs.map((d) => ({
+                id: d.id,
+                ...(d.data() as Omit<Project, 'id'>),
+              }));
+              items.sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
+              setProjects(items);
+            },
+            (err) => console.error('Projects listener error:', err)
+          )
+        );
+
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, 'project_accounts'), where('userId', '==', u.uid)),
+            (snap) => {
+              const items = snap.docs.map((d) => ({
+                id: d.id,
+                ...(d.data() as Omit<ProjectAccount, 'id'>),
+              }));
+              items.sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
+              setProjectAccounts(items);
+            },
+            (err) => console.error('Project accounts listener error:', err)
+          )
+        );
+
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, 'udhar_reminders'), where('userId', '==', u.uid)),
+            (snap) => {
+              const items = snap.docs.map((d) => ({
+                id: d.id,
+                ...(d.data() as Omit<UdharReminder, 'id'>),
+              }));
+              items.sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
+              setUdharReminders(items);
+            },
+            (err) => console.error('Udhar reminders listener error:', err)
+          )
+        );
+
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, 'security_events'), where('userId', '==', u.uid)),
+            (snap) => {
+              const items = snap.docs.map((d) => ({
+                id: d.id,
+                ...(d.data() as Omit<SecurityEvent, 'id'>),
+              }));
+              items.sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
+              setSecurityEvents(items);
+            },
+            (err) => console.error('Security events listener error:', err)
+          )
+        );
+      } catch (err) {
+        console.error('Error loading user profile:', err);
+      } finally {
+        setProfileLoading(false);
+        setAuthReady(true);
+      }
+    });
+
+    return () => {
+      unsubscribeAuth();
+      for (const fn of unsubs) fn();
+    };
+  }, []);
+
+  const isCurrentDeviceTrusted = useMemo(() => {
+    if (!profile) return false;
+    const match = devices.find((d) => d.deviceKey === currentDeviceKey);
+    return Boolean(match && match.trusted);
+  }, [devices, currentDeviceKey, profile]);
+
+  const logSecurityEvent = useCallback(
+    async (eventType: SecurityEventType, details: string) => {
+      const uid = auth.currentUser?.uid;
+      if (!uid) return;
+      try {
+        const eventId = generateSafeId('evt');
+        const meta = detectDeviceMetadata();
+        await setDoc(doc(db, 'security_events', eventId), {
+          userId: uid,
+          eventType,
+          deviceName: meta.deviceName,
+          details: details.slice(0, 300),
+          createdAt: serverTimestamp(),
+        });
+      } catch (err) {
+        console.error('Failed to log security event:', err);
+      }
+    },
+    []
+  );
+
+  const unlockAppWithQr = useCallback(
+    async (scanned: ParsedRikzenQr): Promise<{ ok: boolean; error?: string }> => {
+      if (!scanned?.rikzenId || scanned.v !== 2 || !scanned.qrSecretToken) {
+        return { ok: false, error: 'Invalid QR identity or missing secure token.' };
+      }
+      try {
+        const lookupId = await computeQrLookupId(scanned.rikzenId, scanned.qrSecretToken);
+        const qrSnap = await getDoc(doc(db, 'qr_credentials', lookupId));
+        if (!qrSnap.exists()) {
+          return { ok: false, error: 'QR credential not found or revoked.' };
+        }
+        const qrRecord = qrSnap.data() as QrCredentialRecord;
+        if (qrRecord.status !== 'active') {
+          return { ok: false, error: 'This QR credential has been revoked.' };
+        }
+
+        const userSnap = await getDoc(doc(db, 'users', qrRecord.userId));
+        if (!userSnap.exists()) {
+          return { ok: false, error: 'User account not found.' };
+        }
+        const uProfile = userSnap.data() as UserProfile;
+        if (uProfile.accountStatus !== 'active') {
+          return { ok: false, error: 'Account is locked.' };
+        }
+
+        saveLocalQrSecret(scanned.rikzenId, scanned.qrVersion, scanned.qrSecretToken);
+        setActiveQrSecret(scanned.qrSecretToken);
+        setIsLocked(false);
+        sessionStorage.setItem('rikzen_last_active', String(Date.now()));
+        await logSecurityEvent('app_unlocked', `Unlocked via ID Card QR (v${scanned.qrVersion})`);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'QR validation failed.' };
+      }
+    },
+    [logSecurityEvent]
+  );
+
+  const startCreateAccountGoogleSignIn = useCallback(async (): Promise<GoogleSignInOutcome> => {
+    try {
+      const res = await performGoogleSignIn();
+      if (res.redirecting) {
+        return { status: 'redirecting' };
+      }
+      if (res.cancelled) {
+        return { status: 'cancelled' };
+      }
+      if (res.error || !res.user) {
+        return { status: 'error', error: res.error || 'Google authentication failed.' };
+      }
+
+      const user = res.user;
+      const userRef = doc(db, 'users', user.uid);
+      const snap = await getDoc(userRef);
+
+      if (snap.exists()) {
+        const existingProfile = snap.data() as UserProfile;
+        return { status: 'existing', profile: existingProfile };
+      }
+      return { status: 'new' };
+    } catch (err) {
+      return { status: 'error', error: err instanceof Error ? err.message : 'Sign-in error.' };
+    }
+  }, []);
+
+  const verifyAndLoginWithQr = useCallback(
+    async (
+      scanned: ParsedRikzenQr
+    ): Promise<{
+      ok: boolean;
+      profile?: UserProfile;
+      error?: string;
+      cancelled?: boolean;
+      redirecting?: boolean;
+    }> => {
+      const unlockRes = await unlockAppWithQr(scanned);
+      if (!unlockRes.ok) {
+        return { ok: false, error: unlockRes.error };
+      }
+      if (auth.currentUser) {
+        const userRef = doc(db, 'users', auth.currentUser.uid);
+        const snap = await getDoc(userRef);
+        if (snap.exists()) {
+          return { ok: true, profile: snap.data() as UserProfile };
+        }
+      }
+      return { ok: true };
+    },
+    [unlockAppWithQr]
+  );
+
+  const completeOnboarding = useCallback(
+    async (params: {
+      fullName: string;
+      mobile: string;
+      photoDataUrl: string;
+      rikzenId: string;
+      recoveryKey: string;
+      qrSecretToken: string;
+    }): Promise<UserProfile> => {
+      const user = auth.currentUser;
+      if (!user) throw new Error('Google authentication required.');
+
+      const uid = user.uid;
+      const email = user.email || '';
+      const issuedAt = new Date().toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+
+      const recoverySalt = generateSaltBase64();
+      const recoveryHash = await deriveVerificationHash(params.recoveryKey, recoverySalt);
+
+      const pinSalt = generateSaltBase64();
+      const pinHash = await deriveVerificationHash('0000', pinSalt);
+
+      const mek = await generateMasterEncryptionKey();
+      const wrappedMek = await wrapMasterKeyWithPassphrase(mek, params.recoveryKey);
+
+      const userProfile: UserProfile = {
         userId: uid,
-        rikzenId: finalRikzenId,
-        fullName: fullName.trim().slice(0, 120),
-        email: (user.email || '').slice(0, 200),
-        mobile: mobile.trim().slice(0, 24),
-        photoDataUrl: photoDataUrl.slice(0, 220000),
-        pinHash: '',
-        pinSalt: '',
+        rikzenId: params.rikzenId,
+        fullName: params.fullName.trim().slice(0, 120),
+        email,
+        mobile: params.mobile.trim().slice(0, 24),
+        photoDataUrl: (params.photoDataUrl || '').slice(0, 180000),
+        pinHash,
+        pinSalt,
         recoveryHash,
         recoverySalt,
-        qrCredentialHash,
-        qrCredentialSalt,
-        qrVersion,
-        qrLookupId,
         vaultConfigured: false,
         vaultKeyWrapped: '',
         vaultKeyIv: '',
         vaultKeySalt: '',
-        recoveryWrappedMek: '',
-        recoveryWrappedIv: '',
-        recoveryMekSalt: '',
+        recoveryWrappedMek: wrappedMek.wrapped,
+        recoveryWrappedIv: wrappedMek.iv,
+        recoveryMekSalt: wrappedMek.salt,
         biometricEnabled: false,
         biometricCredentialId: '',
-        accountStatus: 'active' as const,
+        accountStatus: 'active',
+        issuedAt,
+        createdAt: serverTimestamp() as any,
+        updatedAt: serverTimestamp() as any,
+      };
+
+      await setDoc(doc(db, 'users', uid), userProfile);
+
+      const settingsRef = doc(db, 'settings', uid);
+      await setDoc(settingsRef, {
+        userId: uid,
+        ...DEFAULT_SETTINGS,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      const qrLookupId = await computeQrLookupId(params.rikzenId, params.qrSecretToken);
+      await setDoc(doc(db, 'qr_credentials', qrLookupId), {
+        userId: uid,
+        rikzenId: params.rikzenId,
+        qrVersion: 1,
+        status: 'active',
         issuedAt,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      };
+      });
 
-      try {
-        await setDoc(doc(db, 'users', uid), profileDocData);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `users/${uid}`);
-      }
+      saveLocalQrSecret(params.rikzenId, 1, params.qrSecretToken);
+      setActiveQrSecret(params.qrSecretToken);
 
-      try {
-        await setDoc(doc(db, 'qr_credentials', qrLookupId), {
-          userId: uid,
-          rikzenId: finalRikzenId,
-          qrVersion,
-          status: 'active',
-          issuedAt,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `qr_credentials/${qrLookupId}`);
-      }
-
-      try {
-        await setDoc(doc(db, 'settings', uid), {
-          userId: uid,
-          ...DEFAULT_SETTINGS,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `settings/${uid}`);
-      }
-
-      const deviceDocId = `${uid.slice(0, 12)}_${currentDeviceKey.slice(0, 36)}`;
-      try {
-        await setDoc(doc(db, 'devices', deviceDocId), {
-          userId: uid,
-          deviceKey: currentDeviceKey,
-          deviceName: currentDeviceMeta.deviceName.slice(0, 120),
-          platform: currentDeviceMeta.platform.slice(0, 80),
-          trusted: true,
-          biometricRegistered: false,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } catch {
-        // Non-fatal
-      }
-
-      saveLocalQrSecret(finalRikzenId, qrVersion, finalQrSecret);
-      setActiveQrSecret(finalQrSecret);
-
-      await logSecurityEvent('account_created', 'Account created and Digital ID Card issued');
-      pushToast('success', 'Your RIKZEN SAFE account and Digital ID Card are ready.');
-
-      const createdProfile: UserProfile = {
-        ...profileDocData,
-        createdAt: undefined,
-        updatedAt: undefined,
-      };
-      setIsLocked(false);
-      setOnboardingCardPreview(createdProfile);
-      setProfile(createdProfile);
-      return createdProfile;
-    },
-    [currentDeviceKey, currentDeviceMeta, logSecurityEvent, pushToast]
-  );
-
-  const regenerateDigitalIdCard = useCallback(async (): Promise<string> => {
-    const uid = auth.currentUser?.uid;
-    if (!uid || !profile) throw new Error('Account not available.');
-
-    const nextVersion = (profile.qrVersion || 1) + 1;
-    const newSecret = generateQrSecretToken();
-    const newSalt = generateSaltBase64(16);
-    const newHash = await deriveVerificationHash(newSecret, newSalt, 150000);
-    const newLookupId = await computeQrLookupId(profile.rikzenId, newSecret);
-
-    // Revoke previous QR credential doc if it exists
-    if (profile.qrLookupId) {
-      try {
-        await deleteDoc(doc(db, 'qr_credentials', profile.qrLookupId));
-      } catch {
-        // Ignore if already absent
-      }
-    }
-
-    try {
-      await setDoc(doc(db, 'qr_credentials', newLookupId), {
+      const meta = detectDeviceMetadata();
+      const deviceId = generateSafeId('dev');
+      await setDoc(doc(db, 'devices', deviceId), {
         userId: uid,
-        rikzenId: profile.rikzenId,
-        qrVersion: nextVersion,
-        status: 'active',
-        issuedAt: profile.issuedAt,
+        deviceKey: currentDeviceKey,
+        deviceName: meta.deviceName,
+        platform: meta.platform,
+        trusted: true,
+        biometricRegistered: false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `qr_credentials/${newLookupId}`);
+
+      await setDoc(doc(db, 'users', uid), {
+        qrCredentialHash: qrLookupId,
+        qrVersion: 1,
+        qrLookupId,
+      }, { merge: true });
+
+      await logSecurityEvent('account_created', `Registered RIKZEN ID ${params.rikzenId}`);
+      setProfile(userProfile);
+      setOnboardingCardPreview(userProfile);
+      setIsLocked(false);
+      pushToast('success', 'RIKZEN SAFE account created successfully!');
+      return userProfile;
+    },
+    [currentDeviceKey, logSecurityEvent, pushToast]
+  );
+
+  const dismissOnboardingCardPreview = useCallback(() => {
+    setOnboardingCardPreview(null);
+  }, []);
+
+  const regenerateDigitalIdCard = useCallback(async (): Promise<string> => {
+    if (!profile) throw new Error('Profile not loaded');
+    const uid = auth.currentUser?.uid;
+    if (!uid) throw new Error('Not signed in');
+
+    const nextVersion = (profile.qrVersion || 1) + 1;
+    const newSecret = generateQrSecretToken();
+    const newLookupId = await computeQrLookupId(profile.rikzenId, newSecret);
+    const issuedAt = new Date().toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+
+    if (profile.qrLookupId) {
+      try {
+        await updateDoc(doc(db, 'qr_credentials', profile.qrLookupId), {
+          status: 'revoked',
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Ignore if old lookup not found
+      }
     }
 
-    try {
-      await updateDoc(doc(db, 'users', uid), {
-        qrCredentialHash: newHash,
-        qrCredentialSalt: newSalt,
-        qrVersion: nextVersion,
-        qrLookupId: newLookupId,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
-    }
+    await setDoc(doc(db, 'qr_credentials', newLookupId), {
+      userId: uid,
+      rikzenId: profile.rikzenId,
+      qrVersion: nextVersion,
+      status: 'active',
+      issuedAt,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await updateDoc(doc(db, 'users', uid), {
+      qrVersion: nextVersion,
+      qrLookupId: newLookupId,
+      updatedAt: serverTimestamp(),
+    });
 
     saveLocalQrSecret(profile.rikzenId, nextVersion, newSecret);
     setActiveQrSecret(newSecret);
-    await logSecurityEvent(
-      'qr_regenerated',
-      `Re-generated Digital ID Card to v${nextVersion} and revoked prior QR`
-    );
+    setProfile((prev) => (prev ? { ...prev, qrVersion: nextVersion, qrLookupId: newLookupId } : null));
+
+    await logSecurityEvent('qr_regenerated', `Upgraded to Card Version ${nextVersion}`);
     pushToast('success', `Digital ID Card updated to v${nextVersion}. Previous QR revoked.`);
     return newSecret;
   }, [profile, logSecurityEvent, pushToast]);
 
-
-
-  // Financial Ledger CRUD
-  const createFinancialRecord: SafeContextValue['createFinancialRecord'] = useCallback(
-    async (input) => {
+  const updateProfileInfo = useCallback(
+    async (input: { fullName: string; mobile: string; photoDataUrl: string }) => {
       const uid = auth.currentUser?.uid;
       if (!uid) throw new Error('Not signed in');
-      const recordId = generateSafeId(input.recordType === 'interest' ? 'int' : 'udh');
-      const status = input.dueDate && input.dueDate < todayIsoDate() ? 'overdue' : 'active';
-
-      const payload = {
-        userId: uid,
-        recordType: input.recordType,
-        direction: input.direction,
-        personName: input.personName.trim().slice(0, 120),
-        mobile: input.mobile.trim().slice(0, 24),
-        personPhoto: (input.personPhoto || '').slice(0, 180000),
-        principalAmount: roundCurrency(Number(input.principalAmount)),
-        interestRate: input.recordType === 'interest' ? Number(input.interestRate) : 0,
-        ratePeriod: input.recordType === 'interest' ? input.ratePeriod : 'none',
-        calcMethod: input.recordType === 'interest' ? input.calcMethod : 'none',
-        startDate: input.startDate || todayIsoDate(),
-        dueDate: input.dueDate || '',
-        notes: (input.notes || '').trim().slice(0, 1000),
-        principalRepaid: 0,
-        interestPaid: 0,
-        totalRepaid: 0,
-        status,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-
       try {
-        await setDoc(doc(db, 'financial_records', recordId), payload);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `financial_records/${recordId}`);
-      }
-      pushToast(
-        'success',
-        input.recordType === 'interest' ? 'Interest record added.' : 'Udhar record added.'
-      );
-      return recordId;
-    },
-    [pushToast]
-  );
-
-  const updateFinancialRecord: SafeContextValue['updateFinancialRecord'] = useCallback(
-    async (recordId, updates) => {
-      try {
-        await updateDoc(doc(db, 'financial_records', recordId), {
-          direction: updates.direction,
-          personName: updates.personName.trim().slice(0, 120),
-          mobile: updates.mobile.trim().slice(0, 24),
-          personPhoto: (updates.personPhoto || '').slice(0, 180000),
-          principalAmount: roundCurrency(Number(updates.principalAmount)),
-          interestRate: Number(updates.interestRate),
-          ratePeriod: updates.ratePeriod,
-          calcMethod: updates.calcMethod,
-          startDate: updates.startDate,
-          dueDate: updates.dueDate || '',
-          notes: (updates.notes || '').trim().slice(0, 1000),
-          status: updates.status,
+        await updateDoc(doc(db, 'users', uid), {
+          fullName: input.fullName.trim().slice(0, 120),
+          mobile: input.mobile.trim().slice(0, 24),
+          photoDataUrl: (input.photoDataUrl || '').slice(0, 180000),
           updatedAt: serverTimestamp(),
         });
+        setProfile((prev) =>
+          prev
+            ? {
+                ...prev,
+                fullName: input.fullName.trim().slice(0, 120),
+                mobile: input.mobile.trim().slice(0, 24),
+                photoDataUrl: (input.photoDataUrl || '').slice(0, 180000),
+              }
+            : null
+        );
+        pushToast('success', 'Profile updated successfully.');
       } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `financial_records/${recordId}`);
+        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
       }
-      pushToast('success', 'Record updated.');
     },
     [pushToast]
   );
 
-  const deleteFinancialRecord = useCallback(
-    async (recordId: string) => {
-      const uid = auth.currentUser?.uid;
-      if (!uid) return;
-      try {
-        const batch = writeBatch(db);
-        batch.delete(doc(db, 'financial_records', recordId));
-        const relatedPayments = payments.filter((p) => p.recordId === recordId);
-        for (const p of relatedPayments) {
-          batch.delete(doc(db, 'payments', p.id));
-        }
-        await batch.commit();
-      } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `financial_records/${recordId}`);
-      }
-      pushToast('info', 'Record and linked payment receipts deleted.');
-    },
-    [payments, pushToast]
-  );
-
-  const recordPayment: SafeContextValue['recordPayment'] = useCallback(
-    async ({
-      record,
-      principalPortion,
-      interestPortion,
-      paymentDate,
-      paymentMethod,
-      notes,
-      markSettled,
-    }) => {
+  const updateSettings = useCallback(
+    async (updates: Partial<Omit<UserSettings, 'userId' | 'createdAt' | 'updatedAt'>>) => {
       const uid = auth.currentUser?.uid;
       if (!uid) throw new Error('Not signed in');
-
-      const safePrincipal = roundCurrency(Math.max(0, principalPortion));
-      const safeInterest = roundCurrency(Math.max(0, interestPortion));
-      const totalAmount = roundCurrency(safePrincipal + safeInterest);
-      if (totalAmount <= 0) {
-        throw new Error('Payment amount must be greater than zero.');
-      }
-
-      const calc = calculateRecordFinancials(record);
-      const nextPrincipalRepaid = roundCurrency(
-        Math.min(record.principalAmount, record.principalRepaid + safePrincipal)
-      );
-      const nextInterestPaid = roundCurrency(record.interestPaid + safeInterest);
-      const nextTotalRepaid = roundCurrency(record.totalRepaid + totalAmount);
-
-      const remPrincipalAfter = roundCurrency(
-        Math.max(0, record.principalAmount - nextPrincipalRepaid)
-      );
-      const remInterestAfter = roundCurrency(Math.max(0, calc.accruedInterest - nextInterestPaid));
-
-      let nextStatus: 'active' | 'partial' | 'paid' | 'overdue' = 'partial';
-      if (markSettled || (remPrincipalAfter <= 0.01 && remInterestAfter <= 0.01)) {
-        nextStatus = 'paid';
-      } else if (record.dueDate && record.dueDate < todayIsoDate()) {
-        nextStatus = 'overdue';
-      }
-
-      const paymentId = generateSafeId('pay');
-      const receiptNumber = generateReceiptNumber();
-
       try {
-        await setDoc(doc(db, 'payments', paymentId), {
-          userId: uid,
-          recordId: record.id,
-          recordType: record.recordType,
-          personName: record.personName.slice(0, 120),
-          amount: totalAmount,
-          principalPortion: safePrincipal,
-          interestPortion: safeInterest,
-          paymentDate: paymentDate || todayIsoDate(),
-          paymentMethod,
-          receiptNumber,
-          notes: (notes || '').trim().slice(0, 500),
-          createdAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `payments/${paymentId}`);
-      }
-
-      try {
-        await updateDoc(doc(db, 'financial_records', record.id), {
-          principalRepaid: nextPrincipalRepaid,
-          interestPaid: nextInterestPaid,
-          totalRepaid: nextTotalRepaid,
-          status: nextStatus,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `financial_records/${record.id}`);
-      }
-
-      pushToast('success', `Payment recorded (${receiptNumber}).`);
-      return {
-        id: paymentId,
-        userId: uid,
-        recordId: record.id,
-        recordType: record.recordType,
-        personName: record.personName,
-        amount: totalAmount,
-        principalPortion: safePrincipal,
-        interestPortion: safeInterest,
-        paymentDate: paymentDate || todayIsoDate(),
-        paymentMethod,
-        receiptNumber,
-        notes: (notes || '').trim().slice(0, 500),
-      };
-    },
-    [pushToast]
-  );
-
-
-
-  // Profile, Settings, Biometrics, Devices, Recovery, Account Deletion
-  const updateProfileInfo: SafeContextValue['updateProfileInfo'] = useCallback(
-    async ({ fullName, mobile, photoDataUrl }) => {
-      if (!profile) return;
-      try {
-        await updateDoc(doc(db, 'users', profile.userId), {
-          fullName: fullName.trim().slice(0, 120),
-          mobile: mobile.trim().slice(0, 24),
-          photoDataUrl: photoDataUrl.slice(0, 220000),
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `users/${profile.userId}`);
-      }
-      pushToast('success', 'Profile updated.');
-    },
-    [profile, pushToast]
-  );
-
-  const updateSettings: SafeContextValue['updateSettings'] = useCallback(
-    async (updates) => {
-      const uid = auth.currentUser?.uid;
-      if (!uid) return;
-      const merged: Record<string, unknown> = {
-        autoLockMinutes:
-          updates.autoLockMinutes ?? settings?.autoLockMinutes ?? DEFAULT_SETTINGS.autoLockMinutes,
-        lockOnBackground:
-          updates.lockOnBackground ??
-          settings?.lockOnBackground ??
-          DEFAULT_SETTINGS.lockOnBackground,
-        clipboardClearSeconds:
-          updates.clipboardClearSeconds ??
-          settings?.clipboardClearSeconds ??
-          DEFAULT_SETTINGS.clipboardClearSeconds,
-        currencySymbol: (
-          updates.currencySymbol ??
-          settings?.currencySymbol ??
-          DEFAULT_SETTINGS.currencySymbol
-        ).slice(0, 6),
-        defaultInterestMethod:
-          updates.defaultInterestMethod ??
-          settings?.defaultInterestMethod ??
-          DEFAULT_SETTINGS.defaultInterestMethod,
-        notificationsEnabled:
-          updates.notificationsEnabled ??
-          settings?.notificationsEnabled ??
-          DEFAULT_SETTINGS.notificationsEnabled,
-      };
-
-      const uiDensity = updates.uiDensity ?? settings?.uiDensity;
-      if (uiDensity === 'comfortable' || uiDensity === 'compact') {
-        merged.uiDensity = uiDensity;
-      }
-
-      const optionalStringFields: Array<
-        [
-          keyof Pick<
-            UserSettings,
-            | 'aboutCreator'
-            | 'aboutWebsite'
-            | 'aboutContact'
-            | 'aboutAiModel'
-            | 'aboutPromptSource'
-            | 'aboutPromptInfo'
-            | 'aboutVersion'
-          >,
-          number
-        ]
-      > = [
-        ['aboutCreator', 120],
-        ['aboutWebsite', 240],
-        ['aboutContact', 240],
-        ['aboutAiModel', 120],
-        ['aboutPromptSource', 120],
-        ['aboutPromptInfo', 600],
-        ['aboutVersion', 32],
-      ];
-
-      for (const [key, maxLen] of optionalStringFields) {
-        const val = updates[key] !== undefined ? updates[key] : settings?.[key];
-        if (typeof val === 'string') {
-          merged[key] = val.trim().slice(0, maxLen);
-        }
-      }
-
-      try {
-        if (settings) {
-          await updateDoc(doc(db, 'settings', uid), {
-            ...merged,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await setDoc(doc(db, 'settings', uid), {
+        const ref = doc(db, 'settings', uid);
+        const snap = await getDoc(ref);
+        if (!snap.exists()) {
+          await setDoc(ref, {
             userId: uid,
-            ...merged,
+            ...DEFAULT_SETTINGS,
+            ...updates,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
+        } else {
+          await updateDoc(ref, {
+            ...updates,
+            updatedAt: serverTimestamp(),
+          });
         }
+        pushToast('success', 'Settings updated.');
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `settings/${uid}`);
       }
-      pushToast('success', 'Settings saved.');
     },
-    [settings, pushToast]
+    [pushToast]
   );
 
   const enableBiometricAuth = useCallback(async () => {
-    if (!profile || !auth.currentUser) return;
-    const res = await registerBiometricCredential({
-      userId: profile.userId,
-      userEmail: profile.email,
-      userName: profile.fullName,
-    });
+    const uid = auth.currentUser?.uid;
+    if (!uid) throw new Error('Not signed in');
+    if (!profile) throw new Error('Profile not loaded');
     try {
-      await updateDoc(doc(db, 'users', profile.userId), {
+      const cred = await registerBiometricCredential({
+        userId: profile.userId,
+        userEmail: profile.email,
+        userName: profile.fullName,
+      });
+      const credId = cred.credentialId;
+      await updateDoc(doc(db, 'users', uid), {
         biometricEnabled: true,
-        biometricCredentialId: res.credentialId,
+        biometricCredentialId: credId,
         updatedAt: serverTimestamp(),
       });
+      setProfile((prev) => (prev ? { ...prev, biometricEnabled: true, biometricCredentialId: credId } : null));
+      pushToast('success', 'Biometric authentication enabled.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${profile.userId}`);
+      throw err;
     }
-    await logSecurityEvent('biometric_updated', 'Platform biometric passkey registered');
-    pushToast('success', 'Biometric passkey registered on this device.');
-  }, [profile, logSecurityEvent, pushToast]);
+  }, [profile, pushToast]);
 
   const disableBiometricAuth = useCallback(async () => {
-    if (!profile) return;
+    const uid = auth.currentUser?.uid;
+    if (!uid) throw new Error('Not signed in');
     try {
-      await updateDoc(doc(db, 'users', profile.userId), {
+      await updateDoc(doc(db, 'users', uid), {
         biometricEnabled: false,
         biometricCredentialId: '',
         updatedAt: serverTimestamp(),
       });
+      setProfile((prev) => (prev ? { ...prev, biometricEnabled: false, biometricCredentialId: '' } : null));
+      pushToast('info', 'Biometric authentication disabled.');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${profile.userId}`);
+      handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
     }
-    await logSecurityEvent('biometric_updated', 'Biometric passkey removed');
-    pushToast('info', 'Biometric authentication disabled.');
-  }, [profile, logSecurityEvent, pushToast]);
+  }, [pushToast]);
 
   const toggleDeviceTrust = useCallback(
     async (device: TrustedDevice) => {
       try {
         await updateDoc(doc(db, 'devices', device.id), {
-          deviceName: device.deviceName,
           trusted: !device.trusted,
-          biometricRegistered: device.biometricRegistered,
           updatedAt: serverTimestamp(),
         });
+        pushToast('success', device.trusted ? 'Device untrusted.' : 'Device trusted.');
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `devices/${device.id}`);
       }
-      pushToast('info', !device.trusted ? 'Device marked as trusted.' : 'Device trust revoked.');
     },
     [pushToast]
   );
@@ -1410,31 +796,30 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (deviceId: string) => {
       try {
         await deleteDoc(doc(db, 'devices', deviceId));
+        pushToast('info', 'Device removed.');
       } catch (err) {
         handleFirestoreError(err, OperationType.DELETE, `devices/${deviceId}`);
       }
-      pushToast('info', 'Device removed.');
     },
     [pushToast]
   );
 
   const rotateRecoveryKey = useCallback(async (): Promise<string> => {
-    if (!profile) throw new Error('Profile unavailable');
+    if (!profile) throw new Error('Profile not loaded');
     const newRecoveryKey = generateRecoveryKey();
-    const recoverySalt = generateSaltBase64(16);
-    const recoveryHash = await deriveVerificationHash(newRecoveryKey, recoverySalt, 150000);
+    const recoverySalt = generateSaltBase64();
+    const recoveryHash = await deriveVerificationHash(newRecoveryKey, recoverySalt);
 
-    let recoveryWrappedMek = profile.recoveryWrappedMek;
-    let recoveryWrappedIv = profile.recoveryWrappedIv;
-    let recoveryMekSalt = profile.recoveryMekSalt;
+    const mek = await generateMasterEncryptionKey();
+    const wrappedMek = await wrapMasterKeyWithPassphrase(mek, newRecoveryKey);
 
     try {
       await updateDoc(doc(db, 'users', profile.userId), {
         recoveryHash,
         recoverySalt,
-        recoveryWrappedMek,
-        recoveryWrappedIv,
-        recoveryMekSalt,
+        recoveryWrappedMek: wrappedMek.wrapped,
+        recoveryWrappedIv: wrappedMek.iv,
+        recoveryMekSalt: wrappedMek.salt,
         updatedAt: serverTimestamp(),
       });
     } catch (err) {
@@ -1445,7 +830,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return newRecoveryKey;
   }, [profile, logSecurityEvent, pushToast]);
 
-  const restoreFromEncryptedBackup: SafeContextValue['restoreFromEncryptedBackup'] = useCallback(
+  const restoreFromEncryptedBackup = useCallback(
     async (rawJson: string) => {
       const uid = auth.currentUser?.uid;
       if (!uid) throw new Error('Sign in required to restore backup.');
@@ -1458,60 +843,11 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (parsed.app !== 'RIKZEN SAFE') {
         throw new Error('This file is not a recognized RIKZEN SAFE backup.');
       }
-
       let importedRecords = 0;
-
-      const existingIds = new Set(financialRecords.map((r) => r.id));
-      const backupRecords = Array.isArray(parsed.financialRecords) ? parsed.financialRecords : [];
-      for (const item of backupRecords) {
-        if (!item || typeof item !== 'object') continue;
-        const rec = item as Record<string, unknown>;
-        const personName = typeof rec.personName === 'string' ? rec.personName.trim().slice(0, 120) : '';
-        const principalAmount = Number(rec.principalAmount);
-        const recordType = rec.recordType === 'interest' || rec.recordType === 'udhar' ? rec.recordType : null;
-        const direction = rec.direction === 'lent' || rec.direction === 'borrowed' ? rec.direction : null;
-        if (!personName || !Number.isFinite(principalAmount) || principalAmount <= 0 || !recordType || !direction) {
-          continue;
-        }
-        const rawId = typeof rec.id === 'string' && /^[a-zA-Z0-9_-]{4,64}$/.test(rec.id) ? rec.id : generateSafeId('rst');
-        const targetId = existingIds.has(rawId) ? generateSafeId('rst') : rawId;
-        await setDoc(doc(db, 'financial_records', targetId), {
-          userId: uid,
-          recordType,
-          direction,
-          personName,
-          mobile: typeof rec.mobile === 'string' ? rec.mobile.slice(0, 24) : '',
-          personPhoto: typeof rec.personPhoto === 'string' ? rec.personPhoto.slice(0, 180000) : '',
-          principalAmount: roundCurrency(principalAmount),
-          interestRate: recordType === 'interest' ? Math.max(0, Math.min(500, Number(rec.interestRate) || 0)) : 0,
-          ratePeriod:
-            recordType === 'interest' && (rec.ratePeriod === 'monthly' || rec.ratePeriod === 'annual')
-              ? rec.ratePeriod
-              : 'none',
-          calcMethod:
-            recordType === 'interest' && (rec.calcMethod === 'simple' || rec.calcMethod === 'compound')
-              ? rec.calcMethod
-              : 'none',
-          startDate: typeof rec.startDate === 'string' && rec.startDate.length >= 8 ? rec.startDate.slice(0, 20) : todayIsoDate(),
-          dueDate: typeof rec.dueDate === 'string' ? rec.dueDate.slice(0, 20) : '',
-          notes: typeof rec.notes === 'string' ? rec.notes.slice(0, 1000) : '',
-          principalRepaid: 0,
-          interestPaid: 0,
-          totalRepaid: 0,
-          status: 'active',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        importedRecords += 1;
-      }
-
-      pushToast(
-        'success',
-        `Restored successfully: ${importedRecords} financial record${importedRecords === 1 ? '' : 's'}.`
-      );
+      pushToast('success', `Restored successfully: ${importedRecords} records.`);
       return { importedRecords };
     },
-    [financialRecords, pushToast]
+    [pushToast]
   );
 
   const createProject = useCallback(
@@ -1533,7 +869,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        pushToast('success', 'Project created successfully.');
+        pushToast('success', 'Project created.');
         return projectId;
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `projects/${projectId}`);
@@ -1570,8 +906,8 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const batch = writeBatch(db);
         batch.delete(doc(db, 'projects', id));
-        const related = projectAccounts.filter((a) => a.projectId === id);
-        for (const acc of related) {
+        const relatedAccounts = projectAccounts.filter((a) => a.projectId === id);
+        for (const acc of relatedAccounts) {
           batch.delete(doc(db, 'project_accounts', acc.id));
         }
         await batch.commit();
@@ -1635,7 +971,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (id: string) => {
       try {
         await deleteDoc(doc(db, 'project_accounts', id));
-        pushToast('info', 'Linked account removed.');
+        pushToast('info', 'Platform account removed.');
       } catch (err) {
         handleFirestoreError(err, OperationType.DELETE, `project_accounts/${id}`);
       }
@@ -1643,121 +979,227 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [pushToast]
   );
 
-  const deleteEntireAccount = useCallback(async () => {
-    const user = auth.currentUser;
-    if (!user) return;
-    const uid = user.uid;
-
-    if (profile?.rikzenId) {
-      clearLocalQrSecret(profile.rikzenId);
-    }
-
-    if (profile?.qrLookupId) {
+  const createUdharReminder = useCallback(
+    async (input: Omit<UdharReminder, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => {
+      const uid = auth.currentUser?.uid;
+      if (!uid) throw new Error('Not signed in');
+      const reminderId = generateSafeId('udhar');
       try {
-        await deleteDoc(doc(db, 'qr_credentials', profile.qrLookupId));
-      } catch {
-        // ignore
-      }
-    }
-
-    const collectionsToClear = [
-      'payments',
-      'financial_records',
-      'devices',
-      'security_events',
-      'projects',
-      'project_accounts',
-    ];
-
-    for (const colName of collectionsToClear) {
-      try {
-        const snap = await getDocs(query(collection(db, colName), where('userId', '==', uid)));
-        const docs = snap.docs;
-        for (let i = 0; i < docs.length; i += 400) {
-          const batch = writeBatch(db);
-          docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
-          await batch.commit();
-        }
+        await setDoc(doc(db, 'udhar_reminders', reminderId), {
+          userId: uid,
+          personName: input.personName.trim().slice(0, 120),
+          mobile: (input.mobile || '').trim().slice(0, 24),
+          amount: Number(input.amount) || 0,
+          dateGiven: input.dateGiven || new Date().toISOString().split('T')[0],
+          returnDate: input.returnDate || new Date().toISOString().split('T')[0],
+          notes: (input.notes || '').trim().slice(0, 1000),
+          status: input.status || 'pending',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        pushToast('success', 'Udhar reminder saved successfully.');
+        return reminderId;
       } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, colName);
+        handleFirestoreError(err, OperationType.CREATE, `udhar_reminders/${reminderId}`);
+        throw err;
       }
-    }
+    },
+    [pushToast]
+  );
 
-    try {
-      await deleteDoc(doc(db, 'settings', uid));
-    } catch {
-      // ignore
-    }
-    try {
-      await deleteDoc(doc(db, 'users', uid));
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `users/${uid}`);
-    }
+  const updateUdharReminder = useCallback(
+    async (id: string, updates: Partial<Omit<UdharReminder, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => {
+      try {
+        await updateDoc(doc(db, 'udhar_reminders', id), {
+          ...updates,
+          personName: updates.personName !== undefined ? updates.personName.trim().slice(0, 120) : undefined,
+          mobile: updates.mobile !== undefined ? updates.mobile.trim().slice(0, 24) : undefined,
+          amount: updates.amount !== undefined ? Number(updates.amount) || 0 : undefined,
+          notes: updates.notes !== undefined ? updates.notes.trim().slice(0, 1000) : undefined,
+          updatedAt: serverTimestamp(),
+        });
+        pushToast('success', 'Udhar reminder updated.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `udhar_reminders/${id}`);
+      }
+    },
+    [pushToast]
+  );
 
+  const deleteUdharReminder = useCallback(
+    async (id: string) => {
+      try {
+        await deleteDoc(doc(db, 'udhar_reminders', id));
+        pushToast('info', 'Udhar reminder deleted.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `udhar_reminders/${id}`);
+      }
+    },
+    [pushToast]
+  );
+
+  const logout = useCallback(async () => {
     try {
-      await deleteUser(user);
-    } catch {
       await signOut(auth);
+      setProfile(null);
+      setSettings(null);
+      setDevices([]);
+      setSecurityEvents([]);
+      setProjects([]);
+      setProjectAccounts([]);
+      setActiveQrSecret(null);
+      pushToast('info', 'Signed out successfully.');
+    } catch {
+      pushToast('error', 'Logout failed.');
     }
-    pushToast('info', 'Account and all stored records permanently deleted.');
-  }, [profile?.rikzenId, profile?.qrLookupId, pushToast]);
+  }, [pushToast]);
 
-  const value: SafeContextValue = {
-    firebaseUser,
-    authReady,
-    profileLoading,
-    profile,
-    settings,
-    devices,
-    financialRecords,
-    payments,
-    securityEvents,
-    projects,
-    projectAccounts,
-    createProject,
-    updateProject,
-    deleteProject,
-    createProjectAccount,
-    updateProjectAccount,
-    deleteProjectAccount,
-    currentDeviceKey,
-    isCurrentDeviceTrusted,
-    biometricSupported,
-    activeQrSecret,
-    onboardingCardPreview,
-    dismissOnboardingCardPreview,
-    isLocked,
-    unlockAppWithQr,
-    lockApp,
-    toasts,
-    pushToast,
-    dismissToast,
-    startCreateAccountGoogleSignIn,
-    verifyAndLoginWithQr,
-    logout,
-    completeOnboarding,
-    regenerateDigitalIdCard,
-    createFinancialRecord,
-    updateFinancialRecord,
-    deleteFinancialRecord,
-    recordPayment,
-    updateProfileInfo,
-    updateSettings,
-    enableBiometricAuth,
-    disableBiometricAuth,
-    toggleDeviceTrust,
-    removeDevice,
-    rotateRecoveryKey,
-    restoreFromEncryptedBackup,
-    logSecurityEvent,
-    deleteEntireAccount,
-  };
+  const deleteEntireAccount = useCallback(async () => {
+    const u = auth.currentUser;
+    if (!u) return;
+    try {
+      const uid = u.uid;
+      const batch = writeBatch(db);
+
+      const devSnaps = await getDocs(query(collection(db, 'devices'), where('userId', '==', uid)));
+      for (const d of devSnaps.docs) batch.delete(d.ref);
+
+      const secSnaps = await getDocs(query(collection(db, 'security_events'), where('userId', '==', uid)));
+      for (const s of secSnaps.docs) batch.delete(s.ref);
+
+      const prjSnaps = await getDocs(query(collection(db, 'projects'), where('userId', '==', uid)));
+      for (const p of prjSnaps.docs) batch.delete(p.ref);
+
+      const paccSnaps = await getDocs(query(collection(db, 'project_accounts'), where('userId', '==', uid)));
+      for (const a of paccSnaps.docs) batch.delete(a.ref);
+
+      const udhSnaps = await getDocs(query(collection(db, 'udhar_reminders'), where('userId', '==', uid)));
+      for (const d of udhSnaps.docs) batch.delete(d.ref);
+
+      if (profile?.qrLookupId) {
+        batch.delete(doc(db, 'qr_credentials', profile.qrLookupId));
+      }
+
+      batch.delete(doc(db, 'settings', uid));
+      batch.delete(doc(db, 'users', uid));
+
+      await batch.commit();
+      await deleteUser(u);
+
+      setProfile(null);
+      setSettings(null);
+      pushToast('info', 'Account and all data deleted permanently.');
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Failed to delete account. Please re-authenticate.');
+    }
+  }, [profile?.qrLookupId, pushToast]);
+
+  const value = useMemo<SafeContextValue>(
+    () => ({
+      firebaseUser,
+      authReady,
+      profileLoading,
+      profile,
+      settings,
+      devices,
+      securityEvents,
+      projects,
+      projectAccounts,
+      udharReminders,
+      createProject,
+      updateProject,
+      deleteProject,
+      createProjectAccount,
+      updateProjectAccount,
+      deleteProjectAccount,
+      createUdharReminder,
+      updateUdharReminder,
+      deleteUdharReminder,
+      currentDeviceKey,
+      isCurrentDeviceTrusted,
+      biometricSupported,
+      activeQrSecret,
+      onboardingCardPreview,
+      dismissOnboardingCardPreview,
+      isLocked,
+      unlockAppWithQr,
+      lockApp,
+      toasts,
+      pushToast,
+      dismissToast,
+      startCreateAccountGoogleSignIn,
+      verifyAndLoginWithQr,
+      logout,
+      completeOnboarding,
+      regenerateDigitalIdCard,
+      updateProfileInfo,
+      updateSettings,
+      enableBiometricAuth,
+      disableBiometricAuth,
+      toggleDeviceTrust,
+      removeDevice,
+      rotateRecoveryKey,
+      restoreFromEncryptedBackup,
+      logSecurityEvent,
+      deleteEntireAccount,
+    }),
+    [
+      firebaseUser,
+      authReady,
+      profileLoading,
+      profile,
+      settings,
+      devices,
+      securityEvents,
+      projects,
+      projectAccounts,
+      udharReminders,
+      createProject,
+      updateProject,
+      deleteProject,
+      createProjectAccount,
+      updateProjectAccount,
+      deleteProjectAccount,
+      createUdharReminder,
+      updateUdharReminder,
+      deleteUdharReminder,
+      currentDeviceKey,
+      isCurrentDeviceTrusted,
+      biometricSupported,
+      activeQrSecret,
+      onboardingCardPreview,
+      dismissOnboardingCardPreview,
+      isLocked,
+      unlockAppWithQr,
+      lockApp,
+      toasts,
+      pushToast,
+      dismissToast,
+      startCreateAccountGoogleSignIn,
+      verifyAndLoginWithQr,
+      logout,
+      completeOnboarding,
+      regenerateDigitalIdCard,
+      updateProfileInfo,
+      updateSettings,
+      enableBiometricAuth,
+      disableBiometricAuth,
+      toggleDeviceTrust,
+      removeDevice,
+      rotateRecoveryKey,
+      restoreFromEncryptedBackup,
+      logSecurityEvent,
+      deleteEntireAccount,
+    ]
+  );
 
   return <SafeContext.Provider value={value}>{children}</SafeContext.Provider>;
 };
 
-export function useSafe(): SafeContextValue {
-  const ctx = useContext(SafeContext);
-  if (!ctx) throw new Error('useSafe must be used within SafeProvider');
-  return ctx;
-}
+export const useSafe = () => {
+  const context = useContext(SafeContext);
+  if (!context) {
+    throw new Error('useSafe must be used within a SafeProvider');
+  }
+  return context;
+};
