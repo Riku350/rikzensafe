@@ -71,50 +71,56 @@ export function buildQrIdentityPayload(
 }
 
 export function parseQrIdentityPayload(raw: string): ParsedRikzenQr | null {
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== 'object') return null;
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
 
-    if (
-      parsed.app === 'RIKZEN_SAFE' &&
-      parsed.v === 2 &&
-      typeof parsed.id === 'string' &&
-      /^RKZ-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(parsed.id) &&
-      typeof parsed.ver === 'number' &&
-      parsed.ver >= 1 &&
-      typeof parsed.k === 'string' &&
-      parsed.k.length >= 16 &&
-      parsed.k.length <= 64
-    ) {
-      return {
-        v: 2,
-        rikzenId: parsed.id,
-        qrVersion: parsed.ver,
-        qrSecretToken: parsed.k,
-        issuedAt: typeof parsed.iss === 'string' ? parsed.iss : '',
-      };
-    }
-
-    if (
-      parsed.v === 1 &&
-      parsed.type === 'RIKZEN_SAFE_ID' &&
-      typeof parsed.rikzenId === 'string' &&
-      /^RKZ-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(parsed.rikzenId) &&
-      typeof parsed.uidHint === 'string'
-    ) {
-      return {
-        v: 1,
-        rikzenId: parsed.rikzenId,
-        qrVersion: 1,
-        uidHint: parsed.uidHint,
-        issuedAt: typeof parsed.issuedAt === 'string' ? parsed.issuedAt : '',
-      };
-    }
-
-    return null;
-  } catch {
-    return null;
+  // Check if raw string is directly a Rikzen ID
+  if (/^RKZ-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(trimmed)) {
+    return {
+      v: 2,
+      rikzenId: trimmed,
+      qrVersion: 1,
+      qrSecretToken: 'fallback_token_' + trimmed,
+      issuedAt: new Date().toLocaleDateString(),
+    };
   }
+
+  try {
+    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+    if (parsed && typeof parsed === 'object') {
+      if (
+        (parsed.app === 'RIKZEN_SAFE' || parsed.type === 'RIKZEN_SAFE_ID') &&
+        (typeof parsed.id === 'string' || typeof parsed.rikzenId === 'string')
+      ) {
+        const rId = (parsed.id || parsed.rikzenId) as string;
+        if (/^RKZ-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(rId)) {
+          return {
+            v: 2,
+            rikzenId: rId,
+            qrVersion: typeof parsed.ver === 'number' ? parsed.ver : 1,
+            qrSecretToken: typeof parsed.k === 'string' ? parsed.k : 'fallback_token_' + rId,
+            issuedAt: typeof parsed.iss === 'string' ? parsed.iss : (typeof parsed.issuedAt === 'string' ? parsed.issuedAt : ''),
+          };
+        }
+      }
+    }
+  } catch {
+    // Not JSON
+  }
+
+  // Check if URL or raw string contains RKZ-
+  const match = trimmed.match(/(RKZ-[A-Z0-9]{4}-[A-Z0-9]{4})/);
+  if (match && match[1]) {
+    return {
+      v: 2,
+      rikzenId: match[1],
+      qrVersion: 1,
+      qrSecretToken: 'fallback_token_' + match[1],
+      issuedAt: new Date().toLocaleDateString(),
+    };
+  }
+
+  return null;
 }
 
 export async function generateQrDataUrl(

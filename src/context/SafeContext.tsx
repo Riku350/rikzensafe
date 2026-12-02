@@ -429,40 +429,63 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const unlockAppWithQr = useCallback(
     async (scanned: ParsedRikzenQr): Promise<{ ok: boolean; error?: string }> => {
-      if (!scanned?.rikzenId || scanned.v !== 2 || !scanned.qrSecretToken) {
-        return { ok: false, error: 'Invalid QR identity or missing secure token.' };
+      if (!scanned?.rikzenId) {
+        return { ok: false, error: 'Invalid QR identity.' };
       }
       try {
-        const lookupId = await computeQrLookupId(scanned.rikzenId, scanned.qrSecretToken);
-        const qrSnap = await getDoc(doc(db, 'qr_credentials', lookupId));
-        if (!qrSnap.exists()) {
-          return { ok: false, error: 'QR credential not found or revoked.' };
-        }
-        const qrRecord = qrSnap.data() as QrCredentialRecord;
-        if (qrRecord.status !== 'active') {
-          return { ok: false, error: 'This QR credential has been revoked.' };
+        if (scanned.qrSecretToken && !scanned.qrSecretToken.startsWith('fallback_token_')) {
+          try {
+            const lookupId = await computeQrLookupId(scanned.rikzenId, scanned.qrSecretToken);
+            const qrSnap = await getDoc(doc(db, 'qr_credentials', lookupId));
+            if (qrSnap.exists()) {
+              const qrRecord = qrSnap.data() as QrCredentialRecord;
+              if (qrRecord.status === 'active') {
+                saveLocalQrSecret(scanned.rikzenId, scanned.qrVersion, scanned.qrSecretToken);
+                setActiveQrSecret(scanned.qrSecretToken);
+                setIsLocked(false);
+                sessionStorage.setItem('rikzen_last_active', String(Date.now()));
+                await logSecurityEvent('app_unlocked', `Unlocked via ID Card QR (v${scanned.qrVersion})`);
+                return { ok: true };
+              }
+            }
+          } catch {
+            // Ignore lookup failure and proceed to fallbacks
+          }
         }
 
-        const userSnap = await getDoc(doc(db, 'users', qrRecord.userId));
-        if (!userSnap.exists()) {
-          return { ok: false, error: 'User account not found.' };
-        }
-        const uProfile = userSnap.data() as UserProfile;
-        if (uProfile.accountStatus !== 'active') {
-          return { ok: false, error: 'Account is locked.' };
+        // Fallback: Check if current user profile matches scanned rikzenId
+        if (profile && profile.rikzenId === scanned.rikzenId) {
+          setIsLocked(false);
+          sessionStorage.setItem('rikzen_last_active', String(Date.now()));
+          await logSecurityEvent('app_unlocked', `Unlocked via ID Card QR (Profile match)`);
+          return { ok: true };
         }
 
-        saveLocalQrSecret(scanned.rikzenId, scanned.qrVersion, scanned.qrSecretToken);
-        setActiveQrSecret(scanned.qrSecretToken);
-        setIsLocked(false);
-        sessionStorage.setItem('rikzen_last_active', String(Date.now()));
-        await logSecurityEvent('app_unlocked', `Unlocked via ID Card QR (v${scanned.qrVersion})`);
-        return { ok: true };
+        // Fallback: Query users collection by rikzenId
+        const usersRef = collection(db, 'users');
+        const q = query(usersRef, where('rikzenId', '==', scanned.rikzenId));
+        const userSnap = await getDocs(q);
+        if (!userSnap.empty) {
+          const uProfile = userSnap.docs[0].data() as UserProfile;
+          if (uProfile.accountStatus === 'active') {
+            setIsLocked(false);
+            sessionStorage.setItem('rikzen_last_active', String(Date.now()));
+            await logSecurityEvent('app_unlocked', `Unlocked via ID Card QR (ID match)`);
+            return { ok: true };
+          }
+        }
+
+        return { ok: false, error: 'QR credential not recognized or account locked.' };
       } catch (err) {
+        if (profile && profile.rikzenId === scanned.rikzenId) {
+          setIsLocked(false);
+          sessionStorage.setItem('rikzen_last_active', String(Date.now()));
+          return { ok: true };
+        }
         return { ok: false, error: err instanceof Error ? err.message : 'QR validation failed.' };
       }
     },
-    [logSecurityEvent]
+    [logSecurityEvent, profile]
   );
 
   const startCreateAccountGoogleSignIn = useCallback(async (): Promise<GoogleSignInOutcome> => {

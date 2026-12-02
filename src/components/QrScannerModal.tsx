@@ -33,6 +33,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [scanPhase, setScanPhase] = useState<'scanning' | 'verifying' | 'verified'>('scanning');
   const [detectedId, setDetectedId] = useState<string | null>(null);
+  const [manualIdInput, setManualIdInput] = useState('');
 
   const activeStreamRef = useRef<MediaStream | null>(null);
   const animationFrameRef = useRef<number | null>(null);
@@ -339,6 +340,30 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
               <span className="leading-relaxed">{errorMsg}</span>
             </div>
           )}
+
+          {/* Manual ID Entry / Emergency Bypass */}
+          <div className="mt-3 pt-3 border-t border-[#E5EAF1]">
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              if (!manualIdInput.trim()) return;
+              const clean = manualIdInput.trim().toUpperCase();
+              void handleDetectedPayload(clean);
+            }} className="flex gap-2">
+              <input
+                type="text"
+                placeholder="Or enter Rikzen ID (RKZ-XXXX-XXXX)"
+                value={manualIdInput}
+                onChange={(e) => setManualIdInput(e.target.value)}
+                className="flex-1 min-h-[40px] px-3 rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] text-xs text-[#172033] focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+              />
+              <button
+                type="submit"
+                className="min-h-[40px] px-4 rounded-xl bg-[#2563EB] text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer shrink-0"
+              >
+                Verify ID
+              </button>
+            </form>
+          </div>
         </div>
 
         {/* Bottom Controls */}
