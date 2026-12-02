@@ -15,9 +15,11 @@ import {
   Wallet,
   Share2,
   Printer,
-  CalendarPlus
+  CalendarPlus,
+  ShieldCheck
 } from 'lucide-react';
 import { useSafe } from '../context/SafeContext';
+import { generateUdharPdfStatement } from '../lib/udharPdf';
 import type { UdharReminder } from '../types';
 
 export const UdharView: React.FC = () => {
@@ -134,33 +136,47 @@ export const UdharView: React.FC = () => {
   };
 
   const handlePrintReport = () => {
-    window.print();
+    generateUdharPdfStatement(udharReminders);
+    pushToast('success', 'Udhar PDF statement downloaded successfully.');
   };
 
-  // Calculations
+  // Calculations with 5 Days Advance Notification Rule
   const stats = useMemo(() => {
     let totalPending = 0;
     let dueTodayCount = 0;
     let overdueCount = 0;
-    let upcomingReminders: UdharReminder[] = [];
+    let upcomingReminders: { item: UdharReminder; diffDays: number }[] = [];
+
+    const todayObj = new Date();
+    todayObj.setHours(0, 0, 0, 0);
 
     for (const r of udharReminders) {
       if (r.status === 'pending') {
         totalPending += r.amount;
-        if (r.returnDate === todayStr) {
+        const dueObj = new Date(r.returnDate);
+        dueObj.setHours(0, 0, 0, 0);
+        const diffDays = Math.round((dueObj.getTime() - todayObj.getTime()) / (1000 * 60 * 60 * 24));
+
+        if (diffDays === 0) {
           dueTodayCount++;
-          upcomingReminders.push(r);
-        } else if (r.returnDate < todayStr) {
+          upcomingReminders.push({ item: r, diffDays });
+        } else if (diffDays < 0) {
           overdueCount++;
-          upcomingReminders.push(r);
+          upcomingReminders.push({ item: r, diffDays });
+        } else if (diffDays <= 5) {
+          // 5 Days advance notification rule!
+          upcomingReminders.push({ item: r, diffDays });
         }
       }
     }
     return { totalPending, dueTodayCount, overdueCount, upcomingReminders };
-  }, [udharReminders, todayStr]);
+  }, [udharReminders]);
 
   // Filtered list
   const filteredList = useMemo(() => {
+    const todayObj = new Date();
+    todayObj.setHours(0, 0, 0, 0);
+
     return udharReminders.filter((r) => {
       const matchesSearch =
         r.personName.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -172,14 +188,17 @@ export const UdharView: React.FC = () => {
       if (statusFilter === 'pending') return r.status === 'pending';
       if (statusFilter === 'settled') return r.status === 'settled';
       if (statusFilter === 'due_soon') {
-        return r.status === 'pending' && r.returnDate <= todayStr;
+        const dueObj = new Date(r.returnDate);
+        dueObj.setHours(0, 0, 0, 0);
+        const diffDays = Math.round((dueObj.getTime() - todayObj.getTime()) / (1000 * 60 * 60 * 24));
+        return r.status === 'pending' && diffDays <= 5;
       }
       return true;
     });
-  }, [udharReminders, searchQuery, statusFilter, todayStr]);
+  }, [udharReminders, searchQuery, statusFilter]);
 
   return (
-    <div className="space-y-6 pb-12 animate-fade-up">
+    <div className="space-y-6 pb-12 animate-fade-up max-w-6xl mx-auto">
       {/* Top Banner with Notification Bell */}
       <div className="rounded-3xl bg-gradient-to-r from-[#2563EB] to-[#1D4ED8] p-6 sm:p-8 text-white shadow-xl relative overflow-hidden">
         <div className="absolute right-[-20px] bottom-[-20px] opacity-10 pointer-events-none">
@@ -190,7 +209,7 @@ export const UdharView: React.FC = () => {
             <div className="flex items-center gap-3">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md text-xs font-semibold">
                 <Bell className="h-3.5 w-3.5 text-[#C5A34A]" />
-                <span>Udhar Ledger & Return Reminders</span>
+                <span>5-Day Advance Return Reminders</span>
               </div>
 
               {/* Notification Bell Badge Button */}
@@ -199,7 +218,7 @@ export const UdharView: React.FC = () => {
                   type="button"
                   onClick={() => setShowNotificationsDropdown(!showNotificationsDropdown)}
                   className="relative p-2 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md text-white transition-colors cursor-pointer"
-                  title="Due Notifications"
+                  title="Due Notifications (5 days advance)"
                 >
                   <Bell className="h-5 w-5" />
                   {stats.upcomingReminders.length > 0 && (
@@ -214,7 +233,7 @@ export const UdharView: React.FC = () => {
                   <div className="absolute right-0 mt-2 w-80 rounded-2xl bg-white text-[#172033] shadow-2xl border border-[#E5EAF1] p-4 z-50 space-y-3 animate-fade-in">
                     <div className="flex items-center justify-between border-b border-[#E5EAF1] pb-2">
                       <span className="font-display text-xs font-bold uppercase tracking-wider text-[#2563EB]">
-                        Due & Overdue Reminders ({stats.upcomingReminders.length})
+                        Advance Reminders ({stats.upcomingReminders.length})
                       </span>
                       <button
                         type="button"
@@ -226,24 +245,26 @@ export const UdharView: React.FC = () => {
                     </div>
 
                     {stats.upcomingReminders.length === 0 ? (
-                      <p className="text-xs text-[#64748B] text-center py-4">No due or overdue reminders for today!</p>
+                      <p className="text-xs text-[#64748B] text-center py-4">No due or upcoming collections in the next 5 days!</p>
                     ) : (
                       <div className="space-y-2 max-h-60 overflow-y-auto">
-                        {stats.upcomingReminders.map((rem) => (
+                        {stats.upcomingReminders.map(({ item: rem, diffDays }) => (
                           <div key={rem.id} className="p-3 rounded-xl bg-[#EFF6FF] border border-blue-100 text-xs space-y-1">
                             <div className="flex items-center justify-between font-bold text-[#172033]">
                               <span>{rem.personName}</span>
                               <span className="text-[#2563EB]">₹{rem.amount.toLocaleString('en-IN')}</span>
                             </div>
                             <div className="flex items-center justify-between text-[11px] text-[#64748B]">
-                              <span>Due: {rem.returnDate}</span>
+                              <span>
+                                {diffDays < 0 ? `Overdue by ${Math.abs(diffDays)}d` : diffDays === 0 ? 'Due Today!' : `Due in ${diffDays} days`}
+                              </span>
                               {rem.mobile && (
                                 <button
                                   type="button"
                                   onClick={() => shareOnWhatsApp(rem)}
                                   className="text-emerald-600 font-semibold hover:underline"
                                 >
-                                  WhatsApp Reminder
+                                  WhatsApp
                                 </button>
                               )}
                             </div>
@@ -260,7 +281,7 @@ export const UdharView: React.FC = () => {
               Normal Udhar & Collection Tracker
             </h1>
             <p className="text-sm text-blue-100 max-w-xl">
-              Record money given, save exact return dates, extend dates anytime, and share reminders instantly via WhatsApp.
+              Record amounts given, track return dates with 5-day advance alerts, extend dates anytime, and share via WhatsApp or print PDF.
             </p>
           </div>
 
@@ -366,7 +387,7 @@ export const UdharView: React.FC = () => {
                 : 'bg-[#F5F7FA] text-[#64748B] hover:text-[#172033]'
             }`}
           >
-            Due / Overdue
+            Due in 5 Days / Overdue
           </button>
           <button
             type="button"
@@ -403,7 +424,7 @@ export const UdharView: React.FC = () => {
           <p className="text-xs text-[#64748B] max-w-sm mx-auto">
             {searchQuery
               ? 'No records match your search criteria.'
-              : 'Add your first Udhar record to track amounts given and collection return dates with reminders.'}
+              : 'Add your first Udhar record to track amounts given and collection return dates with 5-day advance reminders.'}
           </p>
           <button
             type="button"
@@ -417,8 +438,15 @@ export const UdharView: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredList.map((item) => {
-            const isOverdue = item.status === 'pending' && item.returnDate < todayStr;
-            const isDueToday = item.status === 'pending' && item.returnDate === todayStr;
+            const todayObj = new Date();
+            todayObj.setHours(0, 0, 0, 0);
+            const dueObj = new Date(item.returnDate);
+            dueObj.setHours(0, 0, 0, 0);
+            const diffDays = Math.round((dueObj.getTime() - todayObj.getTime()) / (1000 * 60 * 60 * 24));
+
+            const isOverdue = item.status === 'pending' && diffDays < 0;
+            const isDueToday = item.status === 'pending' && diffDays === 0;
+            const isDueSoon = item.status === 'pending' && diffDays > 0 && diffDays <= 5;
 
             return (
               <div
@@ -428,6 +456,8 @@ export const UdharView: React.FC = () => {
                     ? 'border-rose-300 bg-rose-50/30'
                     : isDueToday
                     ? 'border-amber-300 bg-amber-50/30'
+                    : isDueSoon
+                    ? 'border-blue-300 bg-blue-50/20'
                     : item.status === 'settled'
                     ? 'border-emerald-200 bg-emerald-50/20 opacity-90'
                     : 'border-[#E5EAF1]'
@@ -447,15 +477,20 @@ export const UdharView: React.FC = () => {
                       ) : isOverdue ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-semibold animate-pulse">
                           <AlertCircle className="h-3 w-3" />
-                          Overdue
+                          Overdue ({Math.abs(diffDays)}d)
                         </span>
                       ) : isDueToday ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-semibold animate-pulse">
                           <Bell className="h-3 w-3" />
                           Due Today!
                         </span>
-                      ) : (
+                      ) : isDueSoon ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-semibold">
+                          <Clock className="h-3 w-3" />
+                          Due in {diffDays} days
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-semibold">
                           <Clock className="h-3 w-3" />
                           Pending
                         </span>
@@ -495,7 +530,7 @@ export const UdharView: React.FC = () => {
                     <span className="text-[#64748B] text-[11px]">Return Date (Wapas Lena)</span>
                     <div
                       className={`font-semibold flex items-center gap-1.5 ${
-                        isOverdue || isDueToday ? 'text-rose-600 font-bold' : 'text-[#2563EB]'
+                        isOverdue || isDueToday ? 'text-rose-600 font-bold' : isDueSoon ? 'text-blue-600 font-bold' : 'text-[#2563EB]'
                       }`}
                     >
                       <span>{item.returnDate}</span>
@@ -505,7 +540,7 @@ export const UdharView: React.FC = () => {
 
                 {/* Quick Date Extension Buttons for Pending Items */}
                 {item.status === 'pending' && (
-                  <div className="flex items-center gap-2 pt-1">
+                  <div className="flex items-center gap-2 pt-1 flex-wrap">
                     <span className="text-[11px] text-[#64748B] font-medium">Extend Date:</span>
                     <button
                       type="button"

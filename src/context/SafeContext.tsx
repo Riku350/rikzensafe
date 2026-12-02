@@ -905,17 +905,24 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateProject = useCallback(
     async (id: string, updates: Partial<Omit<Project, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => {
       try {
-        await updateDoc(doc(db, 'projects', id), {
-          ...updates,
-          projectName: updates.projectName !== undefined ? updates.projectName.trim().slice(0, 120) : undefined,
-          description: updates.description !== undefined ? updates.description.trim().slice(0, 1000) : undefined,
-          websiteURL: updates.websiteURL !== undefined ? updates.websiteURL.trim().slice(0, 240) : undefined,
-          image: updates.image !== undefined ? updates.image.slice(0, 180000) : undefined,
-          category: updates.category !== undefined ? updates.category.trim().slice(0, 60) : undefined,
-          hostingPlatform: updates.hostingPlatform !== undefined ? updates.hostingPlatform.trim().slice(0, 60) : undefined,
-          notes: updates.notes !== undefined ? updates.notes.trim().slice(0, 1000) : undefined,
-          updatedAt: serverTimestamp(),
-        });
+        const payload: Record<string, any> = { updatedAt: serverTimestamp() };
+        if (updates.projectName !== undefined) payload.projectName = updates.projectName.trim().slice(0, 120);
+        if (updates.description !== undefined) payload.description = updates.description.trim().slice(0, 1000);
+        if (updates.websiteURL !== undefined) payload.websiteURL = updates.websiteURL.trim().slice(0, 240);
+        if (updates.image !== undefined) payload.image = updates.image.slice(0, 180000);
+        if (updates.category !== undefined) payload.category = updates.category.trim().slice(0, 60);
+        if (updates.status !== undefined) payload.status = updates.status;
+        if (updates.hostingPlatform !== undefined) payload.hostingPlatform = updates.hostingPlatform.trim().slice(0, 60);
+        if (updates.notes !== undefined) payload.notes = updates.notes.trim().slice(0, 1000);
+        if (updates.netlify !== undefined) payload.netlify = updates.netlify;
+        if (updates.aiStudio !== undefined) payload.aiStudio = updates.aiStudio;
+        if (updates.chatgpt !== undefined) payload.chatgpt = updates.chatgpt;
+        if (updates.firebase !== undefined) payload.firebase = updates.firebase;
+        if (updates.github !== undefined) payload.github = updates.github;
+        if (updates.adminLogin !== undefined) payload.adminLogin = updates.adminLogin;
+        if (updates.otherPlatforms !== undefined) payload.otherPlatforms = updates.otherPlatforms;
+
+        await updateDoc(doc(db, 'projects', id), payload);
         pushToast('success', 'Project updated.');
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `projects/${id}`);
@@ -973,15 +980,15 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateProjectAccount = useCallback(
     async (id: string, updates: Partial<Omit<ProjectAccount, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => {
       try {
-        await updateDoc(doc(db, 'project_accounts', id), {
-          ...updates,
-          accountEmail: updates.accountEmail !== undefined ? updates.accountEmail.trim().slice(0, 200) : undefined,
-          username: updates.username !== undefined ? updates.username.trim().slice(0, 120) : undefined,
-          platformURL: updates.platformURL !== undefined ? updates.platformURL.trim().slice(0, 240) : undefined,
-          projectURL: updates.projectURL !== undefined ? updates.projectURL.trim().slice(0, 240) : undefined,
-          notes: updates.notes !== undefined ? updates.notes.trim().slice(0, 1000) : undefined,
-          updatedAt: serverTimestamp(),
-        });
+        const payload: Record<string, any> = { updatedAt: serverTimestamp() };
+        if (updates.platform !== undefined) payload.platform = updates.platform;
+        if (updates.accountEmail !== undefined) payload.accountEmail = updates.accountEmail.trim().slice(0, 200);
+        if (updates.username !== undefined) payload.username = updates.username.trim().slice(0, 120);
+        if (updates.platformURL !== undefined) payload.platformURL = updates.platformURL.trim().slice(0, 240);
+        if (updates.projectURL !== undefined) payload.projectURL = updates.projectURL.trim().slice(0, 240);
+        if (updates.notes !== undefined) payload.notes = updates.notes.trim().slice(0, 1000);
+
+        await updateDoc(doc(db, 'project_accounts', id), payload);
         pushToast('success', 'Platform account updated.');
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `project_accounts/${id}`);
@@ -1033,14 +1040,16 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateUdharReminder = useCallback(
     async (id: string, updates: Partial<Omit<UdharReminder, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => {
       try {
-        await updateDoc(doc(db, 'udhar_reminders', id), {
-          ...updates,
-          personName: updates.personName !== undefined ? updates.personName.trim().slice(0, 120) : undefined,
-          mobile: updates.mobile !== undefined ? updates.mobile.trim().slice(0, 24) : undefined,
-          amount: updates.amount !== undefined ? Number(updates.amount) || 0 : undefined,
-          notes: updates.notes !== undefined ? updates.notes.trim().slice(0, 1000) : undefined,
-          updatedAt: serverTimestamp(),
-        });
+        const payload: Record<string, any> = { updatedAt: serverTimestamp() };
+        if (updates.personName !== undefined) payload.personName = updates.personName.trim().slice(0, 120);
+        if (updates.mobile !== undefined) payload.mobile = updates.mobile.trim().slice(0, 24);
+        if (updates.amount !== undefined) payload.amount = Number(updates.amount) || 0;
+        if (updates.dateGiven !== undefined) payload.dateGiven = updates.dateGiven;
+        if (updates.returnDate !== undefined) payload.returnDate = updates.returnDate;
+        if (updates.notes !== undefined) payload.notes = updates.notes.trim().slice(0, 1000);
+        if (updates.status !== undefined) payload.status = updates.status;
+
+        await updateDoc(doc(db, 'udhar_reminders', id), payload);
         pushToast('success', 'Udhar reminder updated.');
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `udhar_reminders/${id}`);
