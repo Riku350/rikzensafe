@@ -51,9 +51,9 @@ export const CompanyBrandingModal: React.FC<CompanyBrandingModalProps> = ({ onCl
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-sm">
-      <div className="w-full max-w-2xl rounded-2xl bg-white border border-[#E5EAF1] shadow-2xl max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5EAF1]">
+    <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-slate-900/55 backdrop-blur-xs p-3 sm:p-4 flex items-start sm:items-center justify-center">
+      <div className="w-full max-w-2xl my-auto rounded-2xl bg-white border border-[#E5EAF1] shadow-xl max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5EAF1] shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="h-9 w-9 rounded-xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center">
               <Building2 className="h-4.5 w-4.5" />
@@ -77,7 +77,10 @@ export const CompanyBrandingModal: React.FC<CompanyBrandingModalProps> = ({ onCl
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
+        <form
+          onSubmit={handleSubmit}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 space-y-5"
+        >
           {/* Live PDF Header Preview */}
           <div className="rounded-xl overflow-hidden border border-[#E5EAF1]">
             <div className="bg-[#1D4ED8] px-5 py-3.5 text-white flex items-center gap-3.5 border-b-2 border-[#C5A34A]">

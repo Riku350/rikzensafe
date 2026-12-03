@@ -136,7 +136,7 @@ export const AuthOnboarding: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#FFFFFF] text-[#172033] flex flex-col justify-between p-6 md:p-12 relative overflow-hidden">
+    <div className="min-h-dvh bg-[#FFFFFF] text-[#172033] flex flex-col justify-between p-5 sm:p-6 md:p-10 relative overflow-x-clip">
       {/* Subtle Blue & Gold Radiance */}
       <div className="absolute -top-32 -right-32 w-96 h-96 rounded-full bg-[#2563EB]/5 blur-3xl pointer-events-none" />
       <div className="absolute -bottom-32 -left-32 w-96 h-96 rounded-full bg-[#C5A34A]/8 blur-3xl pointer-events-none" />

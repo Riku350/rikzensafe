@@ -1,6 +1,6 @@
 import { Timestamp } from 'firebase/firestore';
 
-export type NavTab = 'home' | 'projects' | 'udhar' | 'id' | 'settings';
+export type NavTab = 'home' | 'projects' | 'udhar' | 'scanner' | 'id' | 'settings';
 
 export interface UserProfile {
   userId: string;
