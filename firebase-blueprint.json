@@ -241,18 +241,29 @@
     },
     "Project": {
       "title": "Project",
-      "description": "User project, website, or application record.",
+      "description": "User website and project record with structured hosting, AI development, database, repository, admin login reference, other platforms, and history.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "projectName": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "description": { "type": "string", "maxLength": 1000 },
-        "websiteURL": { "type": "string", "maxLength": 240 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "websiteURL": { "type": "string", "maxLength": 320 },
+        "logoImage": { "type": "string", "maxLength": 180000 },
         "image": { "type": "string", "maxLength": 180000 },
         "category": { "type": "string", "maxLength": 60 },
         "status": { "type": "string", "enum": ["live", "development", "paused", "archived"] },
         "hostingPlatform": { "type": "string", "maxLength": 60 },
-        "notes": { "type": "string", "maxLength": 1000 },
+        "creationDate": { "type": "string", "maxLength": 30 },
+        "lastUpdatedDate": { "type": "string", "maxLength": 30 },
+        "notes": { "type": "string", "maxLength": 4000 },
+        "netlify": { "type": "object" },
+        "aiStudio": { "type": "object" },
+        "chatgpt": { "type": "object" },
+        "firebase": { "type": "object" },
+        "github": { "type": "object" },
+        "adminLogin": { "type": "object" },
+        "otherPlatforms": { "type": "array" },
+        "history": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -283,7 +294,6 @@
         "platformURL": { "type": "string", "maxLength": 240 },
         "projectURL": { "type": "string", "maxLength": 240 },
         "notes": { "type": "string", "maxLength": 1000 },
-        "vaultEntryId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -296,10 +306,54 @@
         "platformURL",
         "projectURL",
         "notes",
-        "vaultEntryId",
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UdharReminder": {
+      "title": "UdharReminder",
+      "description": "Personal Normal Udhaar ledger account with person photo, optional address, money given/received totals, complete transaction history, and return reminders.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "personName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mobile": { "type": "string", "maxLength": 24 },
+        "photoDataUrl": { "type": "string", "maxLength": 180000 },
+        "address": { "type": "string", "maxLength": 300 },
+        "amount": { "type": "number" },
+        "amountReceived": { "type": "number" },
+        "dateGiven": { "type": "string", "maxLength": 30 },
+        "returnDate": { "type": "string", "maxLength": 30 },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "agreementDetails": { "type": "string", "maxLength": 1500 },
+        "transactions": { "type": "array" },
+        "status": { "type": "string", "enum": ["pending", "settled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "personName", "mobile", "amount", "dateGiven", "returnDate", "notes", "status", "createdAt", "updatedAt"]
+    },
+    "ByaajRecord": {
+      "title": "ByaajRecord",
+      "description": "Separate date-to-date Byaaj (interest) agreement record with principal, collection date, agreed total collection, and partial payment history.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "personName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mobile": { "type": "string", "maxLength": 24 },
+        "photoDataUrl": { "type": "string", "maxLength": 180000 },
+        "address": { "type": "string", "maxLength": 300 },
+        "principalAmount": { "type": "number" },
+        "dateGiven": { "type": "string", "maxLength": 30 },
+        "collectionDate": { "type": "string", "maxLength": 30 },
+        "agreedTotalCollection": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["active", "settled"] },
+        "payments": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "personName", "mobile", "principalAmount", "dateGiven", "collectionDate", "agreedTotalCollection", "notes", "status", "payments", "createdAt", "updatedAt"]
     },
     "SecurityEvent": {
       "title": "SecurityEvent",
@@ -331,7 +385,7 @@
     },
     "UserSettings": {
       "title": "UserSettings",
-      "description": "User application security, clipboard, and financial calculation settings.",
+      "description": "User application security, clipboard, owner/company PDF branding, and financial calculation settings.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -343,6 +397,12 @@
         "notificationsEnabled": { "type": "boolean" },
         "voiceWelcomeEnabled": { "type": "boolean" },
         "uiDensity": { "type": "string", "enum": ["comfortable", "compact"] },
+        "companyName": { "type": "string", "maxLength": 120 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "companyLogo": { "type": "string", "maxLength": 180000 },
+        "companyContact": { "type": "string", "maxLength": 40 },
+        "companyEmail": { "type": "string", "maxLength": 120 },
+        "companyWebsite": { "type": "string", "maxLength": 240 },
         "aboutCreator": { "type": "string", "maxLength": 120 },
         "aboutWebsite": { "type": "string", "maxLength": 240 },
         "aboutContact": { "type": "string", "maxLength": 240 },
@@ -379,14 +439,6 @@
       "schema": { "$ref": "#/entities/TrustedDevice" },
       "description": "Per-user registered devices."
     },
-    "/financial_records/{recordId}": {
-      "schema": { "$ref": "#/entities/FinancialRecord" },
-      "description": "Per-user Interest and Udhar financial ledger records."
-    },
-    "/payments/{paymentId}": {
-      "schema": { "$ref": "#/entities/PaymentRecord" },
-      "description": "Per-user immutable payment history and receipts referencing financial_records."
-    },
     "/password_vault/{entryId}": {
       "schema": { "$ref": "#/entities/PasswordVaultEntry" },
       "description": "Per-user client-side AES-256-GCM encrypted password entries."
@@ -397,11 +449,19 @@
     },
     "/projects/{projectId}": {
       "schema": { "$ref": "#/entities/Project" },
-      "description": "Per-user projects and accounts records."
+      "description": "Per-user websites and project accounts records."
     },
     "/project_accounts/{accountId}": {
       "schema": { "$ref": "#/entities/ProjectAccount" },
       "description": "Per-user linked platform accounts for projects."
+    },
+    "/udhar_reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/UdharReminder" },
+      "description": "Per-user Normal Udhaar ledger accounts and payment histories."
+    },
+    "/byaaj_records/{byaajId}": {
+      "schema": { "$ref": "#/entities/ByaajRecord" },
+      "description": "Per-user separate Byaaj (interest) agreements and partial payment histories."
     },
     "/security_events/{eventId}": {
       "schema": { "$ref": "#/entities/SecurityEvent" },
@@ -409,7 +469,7 @@
     },
     "/settings/{userId}": {
       "schema": { "$ref": "#/entities/UserSettings" },
-      "description": "Per-user preferences and app configuration."
+      "description": "Per-user preferences, owner/company PDF branding, and app configuration."
     }
   }
 }

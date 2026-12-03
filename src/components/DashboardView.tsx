@@ -1,17 +1,22 @@
 import React, { useMemo, useState } from 'react';
 import {
   CreditCard,
-  FolderGit2,
-  ShieldCheck,
-  Smartphone,
-  User,
-  Sparkles,
-  ArrowRight,
   Globe,
-  Plus,
   HandCoins,
+  Percent,
+  QrCode,
+  User,
+  ArrowRight,
+  AlertCircle,
 } from 'lucide-react';
 import { useSafe } from '../context/SafeContext';
+import {
+  computeByaajSummary,
+  computeUdharSummary,
+  formatINR,
+  getDaysUntilReturn,
+} from '../lib/udharPdf';
+import { QrScannerModal } from './QrScannerModal';
 import type { NavTab } from '../types';
 
 interface DashboardViewProps {
@@ -19,173 +24,247 @@ interface DashboardViewProps {
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
-  const { profile, settings, projects, projectAccounts, isCurrentDeviceTrusted } = useSafe();
+  const { profile, projects, udharReminders, byaajRecords } = useSafe();
+  const [showInstantScanner, setShowInstantScanner] = useState(false);
+
   const firstName = profile?.fullName.split(' ')[0] || 'Member';
 
-  const stats = useMemo(() => {
-    const totalProjects = projects.length;
-    const liveProjects = projects.filter((p) => p.status === 'live').length;
-    const totalAccounts = projectAccounts.length;
-    return { totalProjects, liveProjects, totalAccounts };
-  }, [projects, projectAccounts]);
+  const metrics = useMemo(() => {
+    let udhaarRemaining = 0;
+    let udhaarActive = 0;
+    let dueSoonCount = 0;
+
+    for (const r of udharReminders) {
+      const s = computeUdharSummary(r);
+      udhaarRemaining += s.remainingBalance;
+      if (!s.isSettled) {
+        udhaarActive++;
+        const d = getDaysUntilReturn(r.returnDate);
+        if (d !== null && d <= 5) dueSoonCount++;
+      }
+    }
+
+    let byaajRemaining = 0;
+    let byaajActive = 0;
+    for (const b of byaajRecords) {
+      const s = computeByaajSummary(b);
+      byaajRemaining += s.remainingBalance;
+      if (!s.isSettled) {
+        byaajActive++;
+        const d = getDaysUntilReturn(b.collectionDate);
+        if (d !== null && d <= 5) dueSoonCount++;
+      }
+    }
+
+    return {
+      websitesCount: projects.length,
+      udhaarRemaining,
+      udhaarActive,
+      byaajRemaining,
+      byaajActive,
+      dueSoonCount,
+    };
+  }, [projects, udharReminders, byaajRecords]);
 
   return (
-    <div className="space-y-6 pb-8 animate-fade-up">
-      {/* Top Header Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white rounded-3xl border border-[#E5EAF1] p-6 sm:p-8 shadow-sm">
-        <div className="flex items-center gap-4">
-          <div className="h-16 w-16 rounded-2xl bg-[#F5F7FA] border-2 border-[#2563EB]/40 overflow-hidden flex items-center justify-center shadow-sm shrink-0">
+    <div className="space-y-6 pb-8 min-w-0">
+      {/* Clean Welcome Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white rounded-2xl border border-[#E5EAF1] p-5 sm:p-6">
+        <div className="flex items-center gap-4 min-w-0">
+          <div className="h-14 w-14 rounded-2xl bg-[#EFF6FF] border border-[#2563EB]/25 overflow-hidden flex items-center justify-center shrink-0">
             {profile?.photoDataUrl ? (
-              <img src={profile.photoDataUrl} alt={profile.fullName} className="h-full w-full object-cover" />
+              <img
+                src={profile.photoDataUrl}
+                alt={profile.fullName}
+                className="h-full w-full object-cover"
+              />
             ) : (
-              <User className="h-7 w-7 text-[#64748B]" />
+              <User className="h-6 w-6 text-[#2563EB]" />
             )}
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-mono font-bold text-[#2563EB]">{profile?.rikzenId}</span>
-              <span className="h-1 w-1 rounded-full bg-[#64748B]" />
-              <span className="text-xs font-semibold text-[#16A34A]">Secure Safe Active</span>
-            </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#172033] mt-1">
+          <div className="min-w-0">
+            <p className="text-xs font-mono font-semibold text-[#2563EB] truncate">
+              {profile?.rikzenId} · Active Safe
+            </p>
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-[#172033] mt-0.5 truncate">
               Welcome back, {firstName}
             </h1>
-            <p className="text-xs sm:text-sm text-[#64748B] mt-0.5">
-              Your sovereign personal digital safe and project vault.
+            <p className="text-xs sm:text-sm text-[#64748B]">
+              Manage your Udhaar ledger, Byaaj accounts, websites, and Digital ID in one place.
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 flex-wrap">
+        <div className="flex items-center gap-2.5 flex-wrap shrink-0">
           <button
             type="button"
-            onClick={() => onNavigate('projects')}
-            className="min-h-[46px] inline-flex items-center gap-2 rounded-2xl bg-[#2563EB] px-5 py-3 text-xs sm:text-sm font-semibold text-white hover:bg-[#1D4ED8] shadow-md shadow-blue-500/20 cursor-pointer"
+            onClick={() => setShowInstantScanner(true)}
+            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-xs sm:text-sm font-semibold text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer shadow-sm"
           >
-            <FolderGit2 className="h-4 w-4" />
-            <span>My Projects</span>
+            <QrCode className="h-4 w-4" />
+            <span>Instant QR Scanner</span>
           </button>
           <button
             type="button"
             onClick={() => onNavigate('id')}
-            className="min-h-[46px] inline-flex items-center gap-2 rounded-2xl border border-[#E5EAF1] bg-[#F5F7FA] px-5 py-3 text-xs sm:text-sm font-semibold text-[#172033] hover:bg-[#EEEEEE] cursor-pointer"
+            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-[#E5EAF1] bg-white px-4 text-xs sm:text-sm font-semibold text-[#172033] hover:bg-[#F8FAFC] transition-colors cursor-pointer"
           >
             <CreditCard className="h-4 w-4 text-[#2563EB]" />
-            <span>Digital ID Card</span>
+            <span>My Digital ID</span>
           </button>
         </div>
       </div>
 
-      {/* Overview Stats Cards */}
+      {/* Upcoming Due Alert Strip */}
+      {metrics.dueSoonCount > 0 && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm text-amber-900">
+            <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />
+            <span>
+              You have <strong>{metrics.dueSoonCount}</strong> Udhaar / Byaaj{' '}
+              {metrics.dueSoonCount === 1 ? 'account' : 'accounts'} due within 5 days or overdue.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('udhar')}
+            className="text-xs font-semibold text-[#2563EB] hover:underline cursor-pointer"
+          >
+            Review Ledger →
+          </button>
+        </div>
+      )}
+
+      {/* Live Summary KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div
-          onClick={() => onNavigate('projects')}
-          className="bg-white rounded-3xl p-6 border border-[#E5EAF1] shadow-sm hover:shadow-md transition-all cursor-pointer flex items-center justify-between group"
+        <button
+          type="button"
+          onClick={() => onNavigate('udhar')}
+          className="text-left bg-white rounded-2xl p-5 border border-[#E5EAF1] hover:border-[#2563EB]/40 transition-colors cursor-pointer flex items-center justify-between gap-3"
         >
-          <div>
-            <p className="text-xs font-medium text-[#64748B]">Total Projects</p>
-            <p className="font-display text-2xl font-bold text-[#172033] mt-1">{stats.totalProjects}</p>
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-[#64748B]">Normal Udhaar Pending</p>
+            <p className="font-display text-2xl font-bold text-[#2563EB] tabular-nums mt-1 truncate">
+              {formatINR(metrics.udhaarRemaining)}
+            </p>
+            <p className="text-[11px] text-[#64748B] mt-0.5 tabular-nums">
+              {metrics.udhaarActive} active {metrics.udhaarActive === 1 ? 'account' : 'accounts'}
+            </p>
           </div>
-          <div className="h-12 w-12 rounded-2xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center group-hover:scale-105 transition-transform">
-            <FolderGit2 className="h-6 w-6" />
+          <div className="h-11 w-11 rounded-xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
+            <HandCoins className="h-5 w-5" />
           </div>
-        </div>
+        </button>
 
-        <div
-          onClick={() => onNavigate('projects')}
-          className="bg-white rounded-3xl p-6 border border-[#E5EAF1] shadow-sm hover:shadow-md transition-all cursor-pointer flex items-center justify-between group"
+        <button
+          type="button"
+          onClick={() => onNavigate('udhar')}
+          className="text-left bg-white rounded-2xl p-5 border border-[#E5EAF1] hover:border-[#2563EB]/40 transition-colors cursor-pointer flex items-center justify-between gap-3"
         >
-          <div>
-            <p className="text-xs font-medium text-[#64748B]">Live Web Apps</p>
-            <p className="font-display text-2xl font-bold text-[#16A34A] mt-1">{stats.liveProjects}</p>
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-[#64748B]">Byaaj Remaining</p>
+            <p className="font-display text-2xl font-bold text-[#172033] tabular-nums mt-1 truncate">
+              {formatINR(metrics.byaajRemaining)}
+            </p>
+            <p className="text-[11px] text-[#64748B] mt-0.5 tabular-nums">
+              {metrics.byaajActive} active {metrics.byaajActive === 1 ? 'record' : 'records'}
+            </p>
           </div>
-          <div className="h-12 w-12 rounded-2xl bg-[#F0FDF4] text-[#16A34A] flex items-center justify-center group-hover:scale-105 transition-transform">
-            <Globe className="h-6 w-6" />
+          <div className="h-11 w-11 rounded-xl bg-[#FEFCE8] text-[#854D0E] flex items-center justify-center shrink-0">
+            <Percent className="h-5 w-5" />
           </div>
-        </div>
+        </button>
 
-        <div
-          onClick={() => onNavigate('id')}
-          className="bg-white rounded-3xl p-6 border border-[#E5EAF1] shadow-sm hover:shadow-md transition-all cursor-pointer flex items-center justify-between group"
+        <button
+          type="button"
+          onClick={() => onNavigate('projects')}
+          className="text-left bg-white rounded-2xl p-5 border border-[#E5EAF1] hover:border-[#2563EB]/40 transition-colors cursor-pointer flex items-center justify-between gap-3"
         >
-          <div>
-            <p className="text-xs font-medium text-[#64748B]">Linked Accounts & Repos</p>
-            <p className="font-display text-2xl font-bold text-[#C5A34A] mt-1">{stats.totalAccounts}</p>
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-[#64748B]">Saved Websites</p>
+            <p className="font-display text-2xl font-bold text-[#172033] tabular-nums mt-1">
+              {metrics.websitesCount}
+            </p>
+            <p className="text-[11px] text-[#64748B] mt-0.5">Websites &amp; platform Gmail list</p>
           </div>
-          <div className="h-12 w-12 rounded-2xl bg-[#FEF3C7] text-amber-700 flex items-center justify-center group-hover:scale-105 transition-transform">
-            <Sparkles className="h-6 w-6" />
+          <div className="h-11 w-11 rounded-xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
+            <Globe className="h-5 w-5" />
           </div>
-        </div>
+        </button>
       </div>
 
-      {/* Quick Access Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-[#E5EAF1] shadow-sm space-y-4 flex flex-col justify-between">
-          <div className="space-y-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EFF6FF] text-[#2563EB]">
-              <FolderGit2 className="h-6 w-6" />
+      {/* Quick Module Shortcuts */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="bg-white rounded-2xl p-5 border border-[#E5EAF1] flex flex-col justify-between gap-4">
+          <div className="space-y-2">
+            <div className="h-10 w-10 rounded-xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center">
+              <HandCoins className="h-5 w-5" />
             </div>
-            <h2 className="font-display text-lg font-bold text-[#172033]">
-              My Projects & Accounts Vault
+            <h2 className="font-display text-base font-bold text-[#172033]">
+              Udhaar &amp; Byaaj Ledger
             </h2>
-            <p className="text-xs sm:text-sm text-[#64748B] leading-relaxed">
-              Record websites, repositories, platform hosting details, and linked credentials in your secure RIKZEN vault.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('projects')}
-            className="inline-flex items-center gap-2 text-xs font-semibold text-[#2563EB] hover:underline pt-2 cursor-pointer"
-          >
-            <span>Open Projects Dashboard</span>
-            <ArrowRight className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-[#E5EAF1] shadow-sm space-y-4 flex flex-col justify-between">
-          <div className="space-y-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FEF3C7] text-amber-700">
-              <CreditCard className="h-6 w-6" />
-            </div>
-            <h2 className="font-display text-lg font-bold text-[#172033]">
-              Digital ID Card & QR Unlock
-            </h2>
-            <p className="text-xs sm:text-sm text-[#64748B] leading-relaxed">
-              Your sovereign ID card featuring a dual QR architecture for app unlock and official website verification.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('id')}
-            className="inline-flex items-center gap-2 text-xs font-semibold text-[#2563EB] hover:underline pt-2 cursor-pointer"
-          >
-            <span>View Digital ID Card</span>
-            <ArrowRight className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-[#E5EAF1] shadow-sm space-y-4 flex flex-col justify-between md:col-span-2">
-          <div className="space-y-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EFF6FF] text-[#2563EB]">
-              <HandCoins className="h-6 w-6" />
-            </div>
-            <h2 className="font-display text-lg font-bold text-[#172033]">
-              Normal Udhar & Return Date Reminders
-            </h2>
-            <p className="text-xs sm:text-sm text-[#64748B] leading-relaxed">
-              Track money given to people (like Monu, Rahul, etc.) with mobile numbers and collection return date reminders. Never miss a payment date again.
+            <p className="text-xs text-[#64748B] leading-relaxed">
+              Separate Normal Udhaar and Byaaj accounts with full transaction tables and multi-page PDF reports.
             </p>
           </div>
           <button
             type="button"
             onClick={() => onNavigate('udhar')}
-            className="inline-flex items-center gap-2 text-xs font-semibold text-[#2563EB] hover:underline pt-2 cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2563EB] hover:underline cursor-pointer"
           >
-            <span>Open Udhar Reminders Ledger</span>
-            <ArrowRight className="h-4 w-4" />
+            <span>Open Udhaar &amp; Byaaj</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="bg-white rounded-2xl p-5 border border-[#E5EAF1] flex flex-col justify-between gap-4">
+          <div className="space-y-2">
+            <div className="h-10 w-10 rounded-xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center">
+              <Globe className="h-5 w-5" />
+            </div>
+            <h2 className="font-display text-base font-bold text-[#172033]">
+              Simple Website Manager
+            </h2>
+            <p className="text-xs text-[#64748B] leading-relaxed">
+              Save each website URL with its platform names and Gmail accounts, and export clean PDF sheets.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('projects')}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2563EB] hover:underline cursor-pointer"
+          >
+            <span>Open My Websites</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        <div className="bg-white rounded-2xl p-5 border border-[#E5EAF1] flex flex-col justify-between gap-4">
+          <div className="space-y-2">
+            <div className="h-10 w-10 rounded-xl bg-[#FEFCE8] text-[#854D0E] flex items-center justify-center">
+              <CreditCard className="h-5 w-5" />
+            </div>
+            <h2 className="font-display text-base font-bold text-[#172033]">
+              Digital ID &amp; QR Scanner
+            </h2>
+            <p className="text-xs text-[#64748B] leading-relaxed">
+              Download your official RIKZEN Digital ID Card or scan multiple IDs continuously with zero refresh.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('id')}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2563EB] hover:underline cursor-pointer"
+          >
+            <span>Open Digital ID</span>
+            <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
+
+      {showInstantScanner && (
+        <QrScannerModal mode="verify" onClose={() => setShowInstantScanner(false)} />
+      )}
     </div>
   );
 };

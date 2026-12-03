@@ -61,6 +61,8 @@ export type SecurityEventType =
   | 'qr_verified'
   | 'qr_regenerated'
   | 'app_unlocked'
+  | 'vault_configured'
+  | 'vault_unlocked'
   | 'biometric_updated'
   | 'device_registered'
   | 'recovery_used';
@@ -128,6 +130,7 @@ export interface AdminLoginDetails {
   loginEmail: string;
   username: string;
   notes: string;
+  vaultEntryId?: string;
   hasPassword?: boolean;
 }
 
@@ -140,6 +143,13 @@ export interface OtherPlatformEntry {
   username: string;
   projectId: string;
   notes: string;
+  vaultEntryId?: string;
+}
+
+export interface ProjectHistoryEntry {
+  timestamp: string;
+  action: string;
+  summary: string;
 }
 
 export interface UserSettings {
@@ -177,10 +187,13 @@ export interface Project {
   projectName: string;
   description: string;
   websiteURL: string;
+  logoImage?: string;
   image: string;
   category: string;
   status: ProjectStatus;
   hostingPlatform: string;
+  creationDate?: string;
+  lastUpdatedDate?: string;
   notes: string;
   netlify?: NetlifyDetails;
   aiStudio?: AiStudioDetails;
@@ -189,10 +202,10 @@ export interface Project {
   github?: GithubDetails;
   adminLogin?: AdminLoginDetails;
   otherPlatforms?: OtherPlatformEntry[];
+  history?: ProjectHistoryEntry[];
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
-
 
 export type PlatformType =
   | 'google_aistudio'
@@ -219,10 +232,46 @@ export interface ProjectAccount {
   updatedAt?: Timestamp;
 }
 
+export interface PasswordVaultRecord {
+  id: string;
+  userId: string;
+  accountName: string;
+  category: string;
+  isFavorite: boolean;
+  encryptedPayload: string;
+  iv: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface PasswordHistoryItem {
+  changedAt: string;
+  note: string;
+}
+
+export interface DecryptedVaultPayload {
+  loginEmail: string;
+  username: string;
+  password: string;
+  url: string;
+  platform: string;
+  projectId?: string;
+  notes: string;
+  history: PasswordHistoryItem[];
+}
+
 export interface ToastMessage {
   id: string;
   type: 'success' | 'error' | 'info' | 'warning';
   message: string;
+}
+
+export interface UdharTransaction {
+  id: string;
+  date: string;
+  type: 'given' | 'received';
+  amount: number;
+  details: string;
 }
 
 export interface UdharReminder {
@@ -230,11 +279,42 @@ export interface UdharReminder {
   userId: string;
   personName: string;
   mobile: string;
+  photoDataUrl?: string;
+  address?: string;
   amount: number;
+  amountReceived?: number;
   dateGiven: string;
   returnDate: string;
   notes: string;
+  agreementDetails?: string;
+  transactions?: UdharTransaction[];
   status: 'pending' | 'settled';
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
+
+export interface ByaajPayment {
+  id: string;
+  date: string;
+  amount: number;
+  details: string;
+}
+
+export interface ByaajRecord {
+  id: string;
+  userId: string;
+  personName: string;
+  mobile: string;
+  photoDataUrl?: string;
+  address?: string;
+  principalAmount: number;
+  dateGiven: string;
+  collectionDate: string;
+  agreedTotalCollection: number;
+  notes: string;
+  status: 'active' | 'settled';
+  payments: ByaajPayment[];
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+

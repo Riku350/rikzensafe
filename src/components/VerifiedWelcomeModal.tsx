@@ -48,10 +48,10 @@ export const VerifiedWelcomeModal: React.FC<VerifiedWelcomeModalProps> = ({ onCo
 
         {/* Name & ID */}
         <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F0FDF4] border border-[#DCFCE7] text-xs font-semibold text-[#16A34A] mb-1">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>ID VERIFIED</span>
-          </div>
+          <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#16A34A] tracking-wide uppercase">
+            <ShieldCheck className="h-4 w-4" />
+            <span>ID Verified</span>
+          </p>
           <h2 className="font-display text-xl font-bold text-[#172033]">
             {profile?.fullName || 'User'}
           </h2>
@@ -61,17 +61,13 @@ export const VerifiedWelcomeModal: React.FC<VerifiedWelcomeModalProps> = ({ onCo
         </div>
 
         {/* Confirmation message */}
-        <div className="p-4 rounded-2xl bg-[#F5F7FA] border border-[#E5EAF1] space-y-1">
+        <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#E5EAF1] space-y-1">
           <p className="text-xs font-semibold text-[#172033]">Your identity has been confirmed.</p>
-          <p className="text-[11px] text-[#64748B]">
-            {profile?.fullName ? `${profile.fullName.split(' ')[0]}, aapki ID confirm ho gayi hai. RIKZEN SAFE mein aapka swagat hai.` : 'Aapki ID confirm ho gayi hai.'}
+          <p className="text-xs text-[#64748B]">
+            {profile?.fullName
+              ? `${profile.fullName.split(' ')[0]}, aapki ID confirm ho gayi hai. Welcome to RIKZEN SAFE!`
+              : 'Aapki ID confirm ho gayi hai. Welcome to RIKZEN SAFE!'}
           </p>
-        </div>
-
-        <div className="flex justify-center">
-          <div className="h-1.5 w-32 rounded-full bg-[#E5EAF1] overflow-hidden">
-            <div className="h-full w-full rounded-full bg-[#2563EB] animate-pulse" />
-          </div>
         </div>
       </div>
     </div>

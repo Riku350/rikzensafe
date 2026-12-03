@@ -11,10 +11,10 @@ export function speakHindiWelcome(fullName: string): void {
     const rawName = fullName.trim().split(' ')[0] || 'User';
     const cleanName = rawName.replace(/[^a-zA-Z\u0900-\u097F]/g, '');
 
-    const message = `${cleanName}, aapki ID confirm ho gayi hai. RIKZEN SAFE mein aapka swagat hai.`;
+    const message = `${cleanName}, aapki ID confirm ho gayi hai. Welcome to RIKZEN SAFE!`;
     const utterance = new SpeechSynthesisUtterance(message);
     utterance.lang = 'hi-IN';
-    utterance.rate = 0.95;
+    utterance.rate = 0.96;
     utterance.pitch = 1.0;
 
     const voices = synth.getVoices();

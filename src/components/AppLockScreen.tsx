@@ -127,6 +127,7 @@ export const AppLockScreen: React.FC = () => {
       {/* QR Scanner Modal */}
       {showScanner && (
         <QrScannerModal
+          mode="unlock"
           onScanSuccess={handleScanSuccess}
           onClose={() => setShowScanner(false)}
           externalError={scanError}

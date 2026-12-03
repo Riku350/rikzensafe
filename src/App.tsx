@@ -27,8 +27,8 @@ import type { NavTab } from './types';
 
 const NAV_ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'home', label: 'Home', icon: Home },
-  { id: 'projects', label: 'Projects', icon: FolderGit2 },
-  { id: 'udhar', label: 'Udhar', icon: HandCoins },
+  { id: 'projects', label: 'My Websites', icon: FolderGit2 },
+  { id: 'udhar', label: 'Udhaar', icon: HandCoins },
   { id: 'id', label: 'My ID', icon: CreditCard },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
@@ -67,7 +67,7 @@ const AppShell: React.FC = () => {
 
   // Toast Overlay
   const toastPortal = (
-    <div className="fixed top-4 right-4 z-[60] flex flex-col gap-2 max-w-xs w-[calc(100vw-2rem)] pointer-events-none">
+    <div className="no-print fixed top-4 right-4 z-[60] flex flex-col gap-2 max-w-xs w-[calc(100vw-2rem)] pointer-events-none">
       {toasts.map((t) => (
         <div
           key={t.id}
@@ -169,13 +169,13 @@ const AppShell: React.FC = () => {
   const isCompact = settings?.uiDensity === 'compact';
 
   return (
-    <div className="min-h-screen bg-[#FFFFFF] text-[#172033] flex">
+    <div className="min-h-screen bg-[#FFFFFF] text-[#172033] flex overflow-x-clip">
       <OfflineIndicator />
       {toastPortal}
 
       {/* Desktop Left Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-[#E5EAF1] bg-[#F5F7FA] px-4 py-6 justify-between">
-        <div className="space-y-8">
+      <aside className="no-print hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-[#E5EAF1] bg-[#F8FAFC] px-4 py-6 justify-between">
+        <div className="space-y-7">
           <div className="flex items-center gap-3 px-2">
             <RikzenLogo size={36} />
             <div className="min-w-0">
@@ -197,14 +197,14 @@ const AppShell: React.FC = () => {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`w-full min-h-[46px] flex items-center gap-3 px-3.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                  className={`w-full min-h-[44px] flex items-center gap-3 px-3.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
                     isActive
-                      ? 'bg-[#2563EB] text-white shadow-md shadow-blue-500/20'
+                      ? 'bg-[#2563EB] text-white shadow-sm'
                       : 'text-[#64748B] hover:text-[#172033] hover:bg-white'
                   }`}
                 >
                   <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : ''}`} />
-                  <span>{item.label}</span>
+                  <span className="whitespace-nowrap">{item.label}</span>
                 </button>
               );
             })}
@@ -217,9 +217,9 @@ const AppShell: React.FC = () => {
       </aside>
 
       {/* Main Content Shell */}
-      <div className="flex-1 lg:pl-64 flex flex-col min-h-screen">
+      <div className="flex-1 min-w-0 lg:pl-64 print:pl-0 flex flex-col min-h-screen">
         {/* Compact Mobile / Tablet Sticky Header */}
-        <header className="sticky top-0 z-30 h-14 bg-white/90 backdrop-blur-md border-b border-[#E5EAF1] px-4 sm:px-6 flex items-center justify-between gap-4 lg:hidden">
+        <header className="no-print sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-[#E5EAF1] px-4 sm:px-6 flex items-center justify-between gap-4 lg:hidden">
           <div className="flex items-center gap-2.5 min-w-0">
             <RikzenLogo size={28} />
             <span className="font-display text-sm font-bold tracking-wider text-[#172033] whitespace-nowrap">
@@ -233,7 +233,7 @@ const AppShell: React.FC = () => {
         </header>
 
         {/* Active View Canvas */}
-        <main className={`flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 ${isCompact ? 'pt-3 pb-20 lg:pb-8' : 'pt-5 sm:pt-7 pb-24 lg:pb-10'}`}>
+        <main className={`flex-1 w-full min-w-0 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 print:max-w-none print:p-0 ${isCompact ? 'pt-4 pb-20 lg:pb-8' : 'pt-5 sm:pt-7 pb-24 lg:pb-10'}`}>
           {activeTab === 'home' && <DashboardView onNavigate={setActiveTab} />}
           {activeTab === 'projects' && <ProjectsView />}
           {activeTab === 'udhar' && <UdharView />}
@@ -245,7 +245,7 @@ const AppShell: React.FC = () => {
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile Bottom Navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E5EAF1] pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.06)]"
+        className="no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E5EAF1] pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.06)]"
       >
         <div className="grid grid-cols-5 h-16 max-w-lg mx-auto">
           {NAV_ITEMS.map((item) => {

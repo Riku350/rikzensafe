@@ -34,6 +34,103 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
+    function isShortStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidNetlifyMap(m) {
+      return m is map && (m.size() == 0 || (
+        m.keys().hasOnly([
+          'accountEmail', 'loginEmail', 'siteName', 'siteUrl',
+          'dashboardUrl', 'projectId', 'notes'
+        ])
+        && isShortStr(m.get('accountEmail', ''), 200)
+        && isShortStr(m.get('loginEmail', ''), 200)
+        && isShortStr(m.get('siteName', ''), 140)
+        && isShortStr(m.get('siteUrl', ''), 320)
+        && isShortStr(m.get('dashboardUrl', ''), 320)
+        && isShortStr(m.get('projectId', ''), 140)
+        && isShortStr(m.get('notes', ''), 2000)
+      ));
+    }
+
+    function isValidAiStudioMap(m) {
+      return m is map && (m.size() == 0 || (
+        m.keys().hasOnly([
+          'accountEmail', 'loginEmail', 'projectName', 'projectLink',
+          'modelUsed', 'notes'
+        ])
+        && isShortStr(m.get('accountEmail', ''), 200)
+        && isShortStr(m.get('loginEmail', ''), 200)
+        && isShortStr(m.get('projectName', ''), 160)
+        && isShortStr(m.get('projectLink', ''), 320)
+        && isShortStr(m.get('modelUsed', ''), 120)
+        && isShortStr(m.get('notes', ''), 2000)
+      ));
+    }
+
+    function isValidChatGptMap(m) {
+      return m is map && (m.size() == 0 || (
+        m.keys().hasOnly([
+          'accountEmail', 'loginEmail', 'modelUsed', 'projectName',
+          'projectLink', 'promptsUsed', 'notes'
+        ])
+        && isShortStr(m.get('accountEmail', ''), 200)
+        && isShortStr(m.get('loginEmail', ''), 200)
+        && isShortStr(m.get('modelUsed', ''), 120)
+        && isShortStr(m.get('projectName', ''), 160)
+        && isShortStr(m.get('projectLink', ''), 320)
+        && isShortStr(m.get('promptsUsed', ''), 8000)
+        && isShortStr(m.get('notes', ''), 2000)
+      ));
+    }
+
+    function isValidFirebaseMap(m) {
+      return m is map && (m.size() == 0 || (
+        m.keys().hasOnly([
+          'accountEmail', 'loginEmail', 'projectName', 'projectId',
+          'consoleLink', 'databaseType', 'storageInfo', 'notes'
+        ])
+        && isShortStr(m.get('accountEmail', ''), 200)
+        && isShortStr(m.get('loginEmail', ''), 200)
+        && isShortStr(m.get('projectName', ''), 160)
+        && isShortStr(m.get('projectId', ''), 160)
+        && isShortStr(m.get('consoleLink', ''), 320)
+        && isShortStr(m.get('databaseType', ''), 120)
+        && isShortStr(m.get('storageInfo', ''), 400)
+        && isShortStr(m.get('notes', ''), 2000)
+      ));
+    }
+
+    function isValidGithubMap(m) {
+      return m is map && (m.size() == 0 || (
+        m.keys().hasOnly([
+          'accountEmail', 'username', 'repoName', 'repoUrl',
+          'projectLink', 'notes'
+        ])
+        && isShortStr(m.get('accountEmail', ''), 200)
+        && isShortStr(m.get('username', ''), 120)
+        && isShortStr(m.get('repoName', ''), 160)
+        && isShortStr(m.get('repoUrl', ''), 320)
+        && isShortStr(m.get('projectLink', ''), 320)
+        && isShortStr(m.get('notes', ''), 2000)
+      ));
+    }
+
+    function isValidAdminLoginMap(m) {
+      return m is map && (m.size() == 0 || (
+        m.keys().hasOnly([
+          'loginUrl', 'loginEmail', 'username', 'notes', 'vaultEntryId', 'hasPassword'
+        ])
+        && isShortStr(m.get('loginUrl', ''), 320)
+        && isShortStr(m.get('loginEmail', ''), 200)
+        && isShortStr(m.get('username', ''), 120)
+        && isShortStr(m.get('notes', ''), 2000)
+        && isShortStr(m.get('vaultEntryId', ''), 128)
+        && m.get('hasPassword', false) is bool
+      ));
+    }
+
     // =========================================================
     // Validation Blueprints
     // =========================================================
@@ -126,8 +223,6 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-
-
     function isValidPasswordVaultEntry(data) {
       return data.keys().hasAll([
           'userId', 'accountName', 'category', 'isFavorite',
@@ -205,7 +300,10 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'userId', 'autoLockMinutes', 'lockOnBackground', 'clipboardClearSeconds',
           'currencySymbol', 'defaultInterestMethod', 'notificationsEnabled',
-          'voiceWelcomeEnabled', 'uiDensity', 'aboutCreator', 'aboutWebsite', 'aboutContact',
+          'voiceWelcomeEnabled', 'uiDensity',
+          'companyName', 'ownerName', 'companyLogo', 'companyContact',
+          'companyEmail', 'companyWebsite',
+          'aboutCreator', 'aboutWebsite', 'aboutContact',
           'aboutAiModel', 'aboutPromptSource', 'aboutPromptInfo', 'aboutVersion',
           'createdAt', 'updatedAt'
         ])
@@ -245,20 +343,41 @@ service cloud.firestore {
           'userId', 'projectName', 'description', 'websiteURL', 'image',
           'category', 'status', 'hostingPlatform', 'notes', 'createdAt', 'updatedAt'
         ])
-        && data.keys().hasAny([
-          'userId', 'projectName', 'description', 'websiteURL', 'image',
-          'category', 'status', 'hostingPlatform', 'notes', 'netlify', 'aiStudio', 'chatgpt', 'firebase', 'github', 'adminLogin', 'otherPlatforms', 'createdAt', 'updatedAt'
+        && data.keys().hasOnly([
+          'userId', 'projectName', 'description', 'websiteURL', 'logoImage', 'image',
+          'category', 'status', 'hostingPlatform', 'creationDate', 'lastUpdatedDate', 'notes',
+          'netlify', 'aiStudio', 'chatgpt', 'firebase', 'github', 'adminLogin',
+          'otherPlatforms', 'history', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.userId)
         && data.userId == request.auth.uid
         && isStr(data.projectName, 1, 120)
-        && isStr(data.description, 0, 1000)
-        && isStr(data.websiteURL, 0, 240)
-        && isStr(data.image, 0, 180000)
-        && isStr(data.category, 0, 60)
+        && isShortStr(data.description, 1500)
+        && isShortStr(data.websiteURL, 320)
+        && isShortStr(data.get('logoImage', ''), 180000)
+        && isShortStr(data.image, 180000)
+        && isShortStr(data.category, 60)
         && data.status in ['live', 'development', 'paused', 'archived']
-        && isStr(data.hostingPlatform, 0, 60)
-        && isStr(data.notes, 0, 1000)
+        && isShortStr(data.hostingPlatform, 60)
+        && isShortStr(data.get('creationDate', ''), 30)
+        && isShortStr(data.get('lastUpdatedDate', ''), 30)
+        && isShortStr(data.notes, 4000)
+        && (!('netlify' in data) || isValidNetlifyMap(data.netlify))
+        && (!('aiStudio' in data) || isValidAiStudioMap(data.aiStudio))
+        && (!('chatgpt' in data) || isValidChatGptMap(data.chatgpt))
+        && (!('firebase' in data) || isValidFirebaseMap(data.firebase))
+        && (!('github' in data) || isValidGithubMap(data.github))
+        && (!('adminLogin' in data) || isValidAdminLoginMap(data.adminLogin))
+        && (!('otherPlatforms' in data) || (
+          data.otherPlatforms is list
+          && data.otherPlatforms.size() <= 30
+          && (data.otherPlatforms.size() == 0 || data.otherPlatforms[0] is map)
+        ))
+        && (!('history' in data) || (
+          data.history is list
+          && data.history.size() <= 50
+          && (data.history.size() == 0 || data.history[0] is map)
+        ))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -290,19 +409,64 @@ service cloud.firestore {
           'userId', 'personName', 'mobile', 'amount', 'dateGiven', 'returnDate', 'notes', 'status', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'userId', 'personName', 'mobile', 'amount', 'dateGiven', 'returnDate', 'notes', 'status', 'createdAt', 'updatedAt'
+          'userId', 'personName', 'mobile', 'photoDataUrl', 'address',
+          'amount', 'amountReceived', 'dateGiven', 'returnDate',
+          'notes', 'agreementDetails', 'transactions', 'status', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.userId)
         && data.userId == request.auth.uid
         && isStr(data.personName, 1, 120)
-        && isStr(data.mobile, 0, 24)
+        && isShortStr(data.mobile, 24)
+        && isShortStr(data.get('photoDataUrl', ''), 180000)
+        && isShortStr(data.get('address', ''), 300)
         && data.amount is number
-        && data.amount > 0
+        && data.amount >= 0
         && data.amount <= 1000000000
+        && (!('amountReceived' in data) || (data.amountReceived is number && data.amountReceived >= 0 && data.amountReceived <= 1000000000))
         && isStr(data.dateGiven, 8, 30)
-        && isStr(data.returnDate, 8, 30)
-        && isStr(data.notes, 0, 1000)
+        && isShortStr(data.returnDate, 30)
+        && isShortStr(data.notes, 1500)
+        && isShortStr(data.get('agreementDetails', ''), 1500)
+        && (!('transactions' in data) || (
+          data.transactions is list
+          && data.transactions.size() <= 200
+          && (data.transactions.size() == 0 || data.transactions[0] is map)
+        ))
         && data.status in ['pending', 'settled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidByaajRecord(data) {
+      return data.keys().hasAll([
+          'userId', 'personName', 'mobile', 'principalAmount', 'dateGiven',
+          'collectionDate', 'agreedTotalCollection', 'notes', 'status', 'payments',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'personName', 'mobile', 'photoDataUrl', 'address',
+          'principalAmount', 'dateGiven', 'collectionDate', 'agreedTotalCollection',
+          'notes', 'status', 'payments', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isStr(data.personName, 1, 120)
+        && isShortStr(data.mobile, 24)
+        && isShortStr(data.get('photoDataUrl', ''), 180000)
+        && isShortStr(data.get('address', ''), 300)
+        && data.principalAmount is number
+        && data.principalAmount > 0
+        && data.principalAmount <= 1000000000
+        && isStr(data.dateGiven, 8, 30)
+        && isStr(data.collectionDate, 8, 30)
+        && data.agreedTotalCollection is number
+        && data.agreedTotalCollection >= data.principalAmount
+        && data.agreedTotalCollection <= 2000000000
+        && isShortStr(data.notes, 1500)
+        && data.status in ['active', 'settled']
+        && data.payments is list
+        && data.payments.size() <= 200
+        && (data.payments.size() == 0 || data.payments[0] is map)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -311,7 +475,7 @@ service cloud.firestore {
     // 1. Users Collection (Strict PII Isolation)
     // =========================================================
     match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId);
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
       allow list: if false;
 
       allow create: if isVerifiedUser()
@@ -361,7 +525,7 @@ service cloud.firestore {
     // 2. QR Credentials (Owner-isolated, zero enumeration)
     // =========================================================
     match /qr_credentials/{lookupId} {
-      allow get: if isSignedIn() && isValidId(lookupId);
+      allow get: if isSignedIn() && isValidId(lookupId) && existing().userId == request.auth.uid;
       allow list: if false;
 
       allow create: if isVerifiedUser()
@@ -417,10 +581,8 @@ service cloud.firestore {
         && existing().userId == request.auth.uid;
     }
 
-
-
     // =========================================================
-    // 6. Password Vault Collection (Encrypted Ciphertext Only)
+    // 4. Password Vault Collection (Encrypted Ciphertext Only)
     // =========================================================
     match /password_vault/{entryId} {
       allow get: if isSignedIn() && isValidId(entryId) && existing().userId == request.auth.uid;
@@ -452,7 +614,7 @@ service cloud.firestore {
     }
 
     // =========================================================
-    // 7. Document Safe Collection (Encrypted Ciphertext Only)
+    // 5. Document Safe Collection (Encrypted Ciphertext Only)
     // =========================================================
     match /documents/{docId} {
       allow get: if isSignedIn() && isValidId(docId) && existing().userId == request.auth.uid;
@@ -481,7 +643,7 @@ service cloud.firestore {
     }
 
     // =========================================================
-    // 8. Security Events Collection (Immutable Audit Trail)
+    // 6. Security Events Collection (Immutable Audit Trail)
     // =========================================================
     match /security_events/{eventId} {
       allow get: if isSignedIn() && isValidId(eventId) && existing().userId == request.auth.uid;
@@ -500,7 +662,7 @@ service cloud.firestore {
     }
 
     // =========================================================
-    // 9. Projects Collection
+    // 7. Projects Collection (Websites & Project Account Manager)
     // =========================================================
     match /projects/{projectId} {
       allow get: if isSignedIn() && isValidId(projectId) && existing().userId == request.auth.uid;
@@ -518,7 +680,13 @@ service cloud.firestore {
         && existing().userId == request.auth.uid
         && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'projectName', 'description', 'websiteURL', 'logoImage', 'image',
+          'category', 'status', 'hostingPlatform', 'creationDate', 'lastUpdatedDate', 'notes',
+          'netlify', 'aiStudio', 'chatgpt', 'firebase', 'github', 'adminLogin',
+          'otherPlatforms', 'history', 'updatedAt'
+        ]);
 
       allow delete: if isVerifiedUser()
         && isValidId(projectId)
@@ -526,7 +694,7 @@ service cloud.firestore {
     }
 
     // =========================================================
-    // 10. Project Accounts Collection
+    // 8. Project Accounts Collection
     // =========================================================
     match /project_accounts/{accountId} {
       allow get: if isSignedIn() && isValidId(accountId) && existing().userId == request.auth.uid;
@@ -536,15 +704,21 @@ service cloud.firestore {
         && isValidId(accountId)
         && isValidProjectAccount(incoming())
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/projects/$(incoming().projectId))
+        && get(/databases/$(database)/documents/projects/$(incoming().projectId)).data.userId == request.auth.uid;
 
       allow update: if isVerifiedUser()
         && isValidId(accountId)
         && isValidProjectAccount(incoming())
         && existing().userId == request.auth.uid
         && incoming().userId == existing().userId
+        && incoming().projectId == existing().projectId
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'platform', 'accountEmail', 'username', 'platformURL', 'projectURL', 'notes', 'updatedAt'
+        ]);
 
       allow delete: if isVerifiedUser()
         && isValidId(accountId)
@@ -552,11 +726,11 @@ service cloud.firestore {
     }
 
     // =========================================================
-    // 11. Udhar Reminders Collection
+    // 9. Udhar Reminders Collection
     // =========================================================
     match /udhar_reminders/{reminderId} {
-      allow get: if isSignedIn() && existing().userId == request.auth.uid;
-      allow list: if isSignedIn();
+      allow get: if isSignedIn() && isValidId(reminderId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
 
       allow create: if isVerifiedUser()
         && isValidId(reminderId)
@@ -569,9 +743,14 @@ service cloud.firestore {
         && isValidId(reminderId)
         && isValidUdharReminder(incoming())
         && existing().userId == request.auth.uid
-        && incoming().userId == request.auth.uid
+        && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'personName', 'mobile', 'photoDataUrl', 'address',
+          'amount', 'amountReceived', 'dateGiven', 'returnDate',
+          'notes', 'agreementDetails', 'transactions', 'status', 'updatedAt'
+        ]);
 
       allow delete: if isVerifiedUser()
         && isValidId(reminderId)
@@ -579,7 +758,39 @@ service cloud.firestore {
     }
 
     // =========================================================
-    // 11. User Settings Collection
+    // 9B. Byaaj Records Collection (Separate Interest Agreements)
+    // =========================================================
+    match /byaaj_records/{byaajId} {
+      allow get: if isSignedIn() && isValidId(byaajId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(byaajId)
+        && isValidByaajRecord(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(byaajId)
+        && isValidByaajRecord(incoming())
+        && existing().userId == request.auth.uid
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'personName', 'mobile', 'photoDataUrl', 'address',
+          'principalAmount', 'dateGiven', 'collectionDate', 'agreedTotalCollection',
+          'notes', 'status', 'payments', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(byaajId)
+        && existing().userId == request.auth.uid;
+    }
+
+    // =========================================================
+    // 10. User Settings Collection
     // =========================================================
     match /settings/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
@@ -603,7 +814,10 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'autoLockMinutes', 'lockOnBackground', 'clipboardClearSeconds',
           'currencySymbol', 'defaultInterestMethod', 'notificationsEnabled',
-          'voiceWelcomeEnabled', 'uiDensity', 'aboutCreator', 'aboutWebsite', 'aboutContact',
+          'voiceWelcomeEnabled', 'uiDensity',
+          'companyName', 'ownerName', 'companyLogo', 'companyContact',
+          'companyEmail', 'companyWebsite',
+          'aboutCreator', 'aboutWebsite', 'aboutContact',
           'aboutAiModel', 'aboutPromptSource', 'aboutPromptInfo', 'aboutVersion',
           'updatedAt'
         ]);

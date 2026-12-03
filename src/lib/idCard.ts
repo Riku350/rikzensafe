@@ -70,57 +70,84 @@ export function buildQrIdentityPayload(
   });
 }
 
-export function parseQrIdentityPayload(raw: string): ParsedRikzenQr | null {
-  if (!raw || typeof raw !== 'string') return null;
+export type QrClassification =
+  | { kind: 'website_qr'; url: string }
+  | { kind: 'id_credential'; parsed: ParsedRikzenQr }
+  | { kind: 'invalid'; reason: string };
+
+export function classifyRawQrCode(raw: string): QrClassification {
+  if (!raw || typeof raw !== 'string') {
+    return { kind: 'invalid', reason: 'Empty or unreadable QR code.' };
+  }
   const trimmed = raw.trim();
 
-  // Check if raw string is directly a Rikzen ID
-  if (/^RKZ-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(trimmed)) {
-    return {
-      v: 2,
-      rikzenId: trimmed,
-      qrVersion: 1,
-      qrSecretToken: 'fallback_token_' + trimmed,
-      issuedAt: new Date().toLocaleDateString(),
-    };
+  // Explicitly reject website URLs (including the official RIKZEN SAFE website QR on card back)
+  if (
+    /^https?:\/\//i.test(trimmed) ||
+    trimmed.toLowerCase().includes('rikzensafe.netlify.app')
+  ) {
+    return { kind: 'website_qr', url: trimmed };
   }
 
   try {
     const parsed = JSON.parse(trimmed) as Record<string, unknown>;
     if (parsed && typeof parsed === 'object') {
+      // Version 2 cryptographic credential (required for active cards)
       if (
-        (parsed.app === 'RIKZEN_SAFE' || parsed.type === 'RIKZEN_SAFE_ID') &&
-        (typeof parsed.id === 'string' || typeof parsed.rikzenId === 'string')
+        parsed.app === 'RIKZEN_SAFE' &&
+        parsed.v === 2 &&
+        typeof parsed.id === 'string' &&
+        /^RKZ-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(parsed.id) &&
+        typeof parsed.k === 'string' &&
+        parsed.k.trim().length >= 16 &&
+        !parsed.k.startsWith('fallback_token_')
       ) {
-        const rId = (parsed.id || parsed.rikzenId) as string;
-        if (/^RKZ-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(rId)) {
-          return {
+        return {
+          kind: 'id_credential',
+          parsed: {
             v: 2,
-            rikzenId: rId,
+            rikzenId: parsed.id,
             qrVersion: typeof parsed.ver === 'number' ? parsed.ver : 1,
-            qrSecretToken: typeof parsed.k === 'string' ? parsed.k : 'fallback_token_' + rId,
-            issuedAt: typeof parsed.iss === 'string' ? parsed.iss : (typeof parsed.issuedAt === 'string' ? parsed.issuedAt : ''),
-          };
-        }
+            qrSecretToken: parsed.k.trim(),
+            issuedAt: typeof parsed.iss === 'string' ? parsed.iss : '',
+          },
+        };
+      }
+
+      // Legacy Version 1 structured ID card payload (only valid if account has not rotated to v2)
+      if (
+        parsed.type === 'RIKZEN_SAFE_ID' &&
+        parsed.v === 1 &&
+        typeof parsed.rikzenId === 'string' &&
+        /^RKZ-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(parsed.rikzenId) &&
+        typeof parsed.uidHint === 'string' &&
+        parsed.uidHint.length >= 6
+      ) {
+        return {
+          kind: 'id_credential',
+          parsed: {
+            v: 1,
+            rikzenId: parsed.rikzenId,
+            qrVersion: 1,
+            uidHint: parsed.uidHint,
+            issuedAt: typeof parsed.issuedAt === 'string' ? parsed.issuedAt : '',
+          },
+        };
       }
     }
   } catch {
-    // Not JSON
+    // Not valid JSON credential
   }
 
-  // Check if URL or raw string contains RKZ-
-  const match = trimmed.match(/(RKZ-[A-Z0-9]{4}-[A-Z0-9]{4})/);
-  if (match && match[1]) {
-    return {
-      v: 2,
-      rikzenId: match[1],
-      qrVersion: 1,
-      qrSecretToken: 'fallback_token_' + match[1],
-      issuedAt: new Date().toLocaleDateString(),
-    };
-  }
+  return {
+    kind: 'invalid',
+    reason: 'This QR code is not a valid RIKZEN SAFE Digital ID credential.',
+  };
+}
 
-  return null;
+export function parseQrIdentityPayload(raw: string): ParsedRikzenQr | null {
+  const classified = classifyRawQrCode(raw);
+  return classified.kind === 'id_credential' ? classified.parsed : null;
 }
 
 export async function generateQrDataUrl(

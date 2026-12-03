@@ -61,6 +61,7 @@ import {
   registerBiometricCredential,
 } from '../lib/biometrics';
 import {
+  classifyRawQrCode,
   clearLocalQrSecret,
   getLocalQrSecret,
   parseQrIdentityPayload,
@@ -78,7 +79,160 @@ import type {
   Project,
   ProjectAccount,
   UdharReminder,
+  UdharTransaction,
+  ByaajRecord,
+  ByaajPayment,
+  PasswordVaultRecord,
+  DecryptedVaultPayload,
+  NetlifyDetails,
+  AiStudioDetails,
+  ChatGptDetails,
+  FirebaseProjectDetails,
+  GithubDetails,
+  AdminLoginDetails,
+  OtherPlatformEntry,
+  ProjectHistoryEntry,
 } from '../types';
+
+export interface QrVerificationResult {
+  status: 'verified' | 'revoked' | 'website_qr' | 'other_account' | 'invalid';
+  rikzenId?: string;
+  fullName?: string;
+  photoDataUrl?: string;
+  qrVersion?: number;
+  issuedAt?: string;
+  canUnlock: boolean;
+  message: string;
+}
+
+function sanitizeUdharTransactions(list?: UdharTransaction[]): UdharTransaction[] {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 200).map((t) => ({
+    id: (t.id || generateSafeId('utx')).slice(0, 64),
+    date: (t.date || new Date().toISOString().split('T')[0]).slice(0, 30),
+    type: t.type === 'received' ? 'received' : 'given',
+    amount: Math.max(0, Math.min(1000000000, Number(t.amount) || 0)),
+    details: (t.details || '').trim().slice(0, 300),
+  }));
+}
+
+function sanitizeByaajPayments(list?: ByaajPayment[]): ByaajPayment[] {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 200).map((p) => ({
+    id: (p.id || generateSafeId('bpay')).slice(0, 64),
+    date: (p.date || new Date().toISOString().split('T')[0]).slice(0, 30),
+    amount: Math.max(0, Math.min(1000000000, Number(p.amount) || 0)),
+    details: (p.details || '').trim().slice(0, 300),
+  }));
+}
+
+function stripEmptyStrings<T extends Record<string, string>>(obj: T): Partial<T> {
+  const out: Partial<T> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v.length > 0) {
+      out[k as keyof T] = v as T[keyof T];
+    }
+  }
+  return out;
+}
+
+function sanitizeNetlify(n?: NetlifyDetails): Partial<NetlifyDetails> {
+  return stripEmptyStrings({
+    accountEmail: (n?.accountEmail || '').trim().slice(0, 200),
+    loginEmail: (n?.loginEmail || '').trim().slice(0, 200),
+    siteName: (n?.siteName || '').trim().slice(0, 140),
+    siteUrl: (n?.siteUrl || '').trim().slice(0, 320),
+    dashboardUrl: (n?.dashboardUrl || '').trim().slice(0, 320),
+    projectId: (n?.projectId || '').trim().slice(0, 140),
+    notes: (n?.notes || '').trim().slice(0, 2000),
+  });
+}
+
+function sanitizeAiStudio(a?: AiStudioDetails): Partial<AiStudioDetails> {
+  return stripEmptyStrings({
+    accountEmail: (a?.accountEmail || '').trim().slice(0, 200),
+    loginEmail: (a?.loginEmail || '').trim().slice(0, 200),
+    projectName: (a?.projectName || '').trim().slice(0, 160),
+    projectLink: (a?.projectLink || '').trim().slice(0, 320),
+    modelUsed: (a?.modelUsed || '').trim().slice(0, 120),
+    notes: (a?.notes || '').trim().slice(0, 2000),
+  });
+}
+
+function sanitizeChatGpt(c?: ChatGptDetails): Partial<ChatGptDetails> {
+  return stripEmptyStrings({
+    accountEmail: (c?.accountEmail || '').trim().slice(0, 200),
+    loginEmail: (c?.loginEmail || '').trim().slice(0, 200),
+    modelUsed: (c?.modelUsed || '').trim().slice(0, 120),
+    projectName: (c?.projectName || '').trim().slice(0, 160),
+    projectLink: (c?.projectLink || '').trim().slice(0, 320),
+    promptsUsed: (c?.promptsUsed || '').trim().slice(0, 8000),
+    notes: (c?.notes || '').trim().slice(0, 2000),
+  });
+}
+
+function sanitizeFirebase(f?: FirebaseProjectDetails): Partial<FirebaseProjectDetails> {
+  return stripEmptyStrings({
+    accountEmail: (f?.accountEmail || '').trim().slice(0, 200),
+    loginEmail: (f?.loginEmail || '').trim().slice(0, 200),
+    projectName: (f?.projectName || '').trim().slice(0, 160),
+    projectId: (f?.projectId || '').trim().slice(0, 160),
+    consoleLink: (f?.consoleLink || '').trim().slice(0, 320),
+    databaseType: (f?.databaseType || '').trim().slice(0, 120),
+    storageInfo: (f?.storageInfo || '').trim().slice(0, 400),
+    notes: (f?.notes || '').trim().slice(0, 2000),
+  });
+}
+
+function sanitizeGithub(g?: GithubDetails): Partial<GithubDetails> {
+  return stripEmptyStrings({
+    accountEmail: (g?.accountEmail || '').trim().slice(0, 200),
+    username: (g?.username || '').trim().slice(0, 120),
+    repoName: (g?.repoName || '').trim().slice(0, 160),
+    repoUrl: (g?.repoUrl || '').trim().slice(0, 320),
+    projectLink: (g?.projectLink || '').trim().slice(0, 320),
+    notes: (g?.notes || '').trim().slice(0, 2000),
+  });
+}
+
+function sanitizeAdminLogin(a?: AdminLoginDetails): Partial<AdminLoginDetails> {
+  const cleaned = stripEmptyStrings({
+    loginUrl: (a?.loginUrl || '').trim().slice(0, 320),
+    loginEmail: (a?.loginEmail || '').trim().slice(0, 200),
+    username: (a?.username || '').trim().slice(0, 120),
+    notes: (a?.notes || '').trim().slice(0, 2000),
+    vaultEntryId: (a?.vaultEntryId || '').trim().slice(0, 128),
+  });
+  const hasPassword = Boolean(a?.vaultEntryId || a?.hasPassword);
+  if (Object.keys(cleaned).length === 0 && !hasPassword) {
+    return {};
+  }
+  return hasPassword ? { ...cleaned, hasPassword: true } : cleaned;
+}
+
+function sanitizeOtherPlatforms(list?: OtherPlatformEntry[]): OtherPlatformEntry[] {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 30).map((item) => ({
+    id: (item.id || generateSafeId('plat')).slice(0, 64),
+    name: (item.name || '').trim().slice(0, 120),
+    url: (item.url || '').trim().slice(0, 320),
+    accountEmail: (item.accountEmail || '').trim().slice(0, 200),
+    loginEmail: (item.loginEmail || '').trim().slice(0, 200),
+    username: (item.username || '').trim().slice(0, 120),
+    projectId: (item.projectId || '').trim().slice(0, 140),
+    notes: (item.notes || '').trim().slice(0, 1500),
+    vaultEntryId: (item.vaultEntryId || '').trim().slice(0, 128),
+  }));
+}
+
+function sanitizeHistory(list?: ProjectHistoryEntry[]): ProjectHistoryEntry[] {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, 50).map((h) => ({
+    timestamp: (h.timestamp || new Date().toISOString()).slice(0, 40),
+    action: (h.action || 'Updated').slice(0, 60),
+    summary: (h.summary || '').slice(0, 240),
+  }));
+}
 
 export interface GoogleSignInOutcome {
   status: 'existing' | 'new' | 'cancelled' | 'redirecting' | 'error';
@@ -97,15 +251,51 @@ export interface SafeContextValue {
   projects: Project[];
   projectAccounts: ProjectAccount[];
   udharReminders: UdharReminder[];
+  byaajRecords: ByaajRecord[];
+  vaultEntries: PasswordVaultRecord[];
+  isVaultConfigured: boolean;
+  isVaultUnlocked: boolean;
+  setupVaultMasterPassword: (masterPassword: string) => Promise<void>;
+  unlockVault: (masterPassword: string) => Promise<{ ok: boolean; error?: string }>;
+  lockVault: () => void;
+  saveVaultEntry: (input: {
+    accountName: string;
+    category: string;
+    isFavorite?: boolean;
+    payload: Omit<DecryptedVaultPayload, 'history'>;
+  }) => Promise<string>;
+  updateVaultEntry: (
+    id: string,
+    updates: {
+      accountName?: string;
+      category?: string;
+      isFavorite?: boolean;
+      payload?: Partial<Omit<DecryptedVaultPayload, 'history'>>;
+      changeNote?: string;
+    }
+  ) => Promise<void>;
+  deleteVaultEntry: (id: string) => Promise<void>;
+  decryptVaultEntry: (entry: PasswordVaultRecord) => Promise<DecryptedVaultPayload>;
+  exportEncryptedSensitiveBackup: (
+    selectedProjects: Project[],
+    exportPassphrase: string
+  ) => Promise<string>;
   createProject: (input: Omit<Project, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
-  updateProject: (id: string, updates: Partial<Omit<Project, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => Promise<void>;
+  updateProject: (id: string, updates: Partial<Omit<Project, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>, historySummary?: string) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
   createProjectAccount: (input: Omit<ProjectAccount, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
   updateProjectAccount: (id: string, updates: Partial<Omit<ProjectAccount, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => Promise<void>;
   deleteProjectAccount: (id: string) => Promise<void>;
   createUdharReminder: (input: Omit<UdharReminder, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
   updateUdharReminder: (id: string, updates: Partial<Omit<UdharReminder, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => Promise<void>;
+  addUdharTransaction: (recordId: string, tx: Omit<UdharTransaction, 'id'>) => Promise<void>;
+  deleteUdharTransaction: (recordId: string, txId: string) => Promise<void>;
   deleteUdharReminder: (id: string) => Promise<void>;
+  createByaajRecord: (input: Omit<ByaajRecord, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
+  updateByaajRecord: (id: string, updates: Partial<Omit<ByaajRecord, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => Promise<void>;
+  addByaajPayment: (recordId: string, payment: Omit<ByaajPayment, 'id'>) => Promise<void>;
+  deleteByaajPayment: (recordId: string, paymentId: string) => Promise<void>;
+  deleteByaajRecord: (id: string) => Promise<void>;
   currentDeviceKey: string;
   isCurrentDeviceTrusted: boolean;
   biometricSupported: boolean;
@@ -113,6 +303,7 @@ export interface SafeContextValue {
   onboardingCardPreview: UserProfile | null;
   dismissOnboardingCardPreview: () => void;
   isLocked: boolean;
+  verifyScannedQrIdentity: (rawText: string) => Promise<QrVerificationResult>;
   unlockAppWithQr: (scanned: ParsedRikzenQr) => Promise<{ ok: boolean; error?: string }>;
   lockApp: () => void;
   toasts: ToastMessage[];
@@ -179,6 +370,9 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectAccounts, setProjectAccounts] = useState<ProjectAccount[]>([]);
   const [udharReminders, setUdharReminders] = useState<UdharReminder[]>([]);
+  const [byaajRecords, setByaajRecords] = useState<ByaajRecord[]>([]);
+  const [vaultEntries, setVaultEntries] = useState<PasswordVaultRecord[]>([]);
+  const [vaultMek, setVaultMek] = useState<CryptoKey | null>(null);
   const [biometricSupported, setBiometricSupported] = useState(false);
   const [activeQrSecret, setActiveQrSecret] = useState<string | null>(null);
   const [onboardingCardPreview, setOnboardingCardPreview] = useState<UserProfile | null>(null);
@@ -259,6 +453,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const lockApp = useCallback(() => {
+    setVaultMek(null);
     setIsLocked(true);
   }, []);
 
@@ -278,6 +473,8 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setProjects([]);
         setProjectAccounts([]);
         setUdharReminders([]);
+        setVaultEntries([]);
+        setVaultMek(null);
         setProfileLoading(false);
         setAuthReady(true);
         setActiveQrSecret(null);
@@ -374,6 +571,36 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         unsubs.push(
           onSnapshot(
+            query(collection(db, 'byaaj_records'), where('userId', '==', u.uid)),
+            (snap) => {
+              const items = snap.docs.map((d) => ({
+                id: d.id,
+                ...(d.data() as Omit<ByaajRecord, 'id'>),
+              }));
+              items.sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
+              setByaajRecords(items);
+            },
+            (err) => console.error('Byaaj records listener error:', err)
+          )
+        );
+
+        unsubs.push(
+          onSnapshot(
+            query(collection(db, 'password_vault'), where('userId', '==', u.uid)),
+            (snap) => {
+              const items = snap.docs.map((d) => ({
+                id: d.id,
+                ...(d.data() as Omit<PasswordVaultRecord, 'id'>),
+              }));
+              items.sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
+              setVaultEntries(items);
+            },
+            (err) => console.error('Password vault listener error:', err)
+          )
+        );
+
+        unsubs.push(
+          onSnapshot(
             query(collection(db, 'security_events'), where('userId', '==', u.uid)),
             (snap) => {
               const items = snap.docs.map((d) => ({
@@ -427,65 +654,183 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     []
   );
 
+  const verifyScannedQrIdentity = useCallback(
+    async (rawText: string): Promise<QrVerificationResult> => {
+      const classified = classifyRawQrCode(rawText);
+
+      if (classified.kind === 'website_qr') {
+        return {
+          status: 'website_qr',
+          canUnlock: false,
+          message:
+            'This is the RIKZEN SAFE website QR code. Please scan the front Digital ID unlock QR instead.',
+        };
+      }
+
+      if (classified.kind === 'invalid') {
+        return {
+          status: 'invalid',
+          canUnlock: false,
+          message: classified.reason,
+        };
+      }
+
+      const scanned = classified.parsed;
+      const uid = auth.currentUser?.uid;
+
+      // Version 2 cryptographic verification against Firestore qr_credentials
+      if (scanned.v === 2 && scanned.qrSecretToken) {
+        try {
+          const lookupId = await computeQrLookupId(scanned.rikzenId, scanned.qrSecretToken);
+          const qrSnap = await getDoc(doc(db, 'qr_credentials', lookupId));
+
+          if (qrSnap.exists()) {
+            const qrRecord = qrSnap.data() as QrCredentialRecord;
+            if (qrRecord.status === 'revoked') {
+              return {
+                status: 'revoked',
+                rikzenId: qrRecord.rikzenId,
+                qrVersion: qrRecord.qrVersion,
+                issuedAt: qrRecord.issuedAt,
+                canUnlock: false,
+                message: 'This Digital ID card has been revoked. Please scan the latest active card.',
+              };
+            }
+
+            if (
+              qrRecord.status === 'active' &&
+              uid &&
+              qrRecord.userId === uid &&
+              profile &&
+              qrRecord.rikzenId === profile.rikzenId
+            ) {
+              // Ensure account isn't locked or superseded by a newer rotated version
+              if (profile.accountStatus === 'locked') {
+                return {
+                  status: 'revoked',
+                  rikzenId: profile.rikzenId,
+                  canUnlock: false,
+                  message: 'This account is currently locked.',
+                };
+              }
+              if (profile.qrLookupId && profile.qrLookupId !== lookupId) {
+                return {
+                  status: 'revoked',
+                  rikzenId: profile.rikzenId,
+                  qrVersion: qrRecord.qrVersion,
+                  canUnlock: false,
+                  message: 'An older card version was scanned. Please use your latest Digital ID Card.',
+                };
+              }
+              return {
+                status: 'verified',
+                rikzenId: profile.rikzenId,
+                fullName: profile.fullName,
+                photoDataUrl: profile.photoDataUrl,
+                qrVersion: qrRecord.qrVersion,
+                issuedAt: qrRecord.issuedAt || profile.issuedAt,
+                canUnlock: true,
+                message: `${profile.fullName.split(' ')[0]}, aapki ID confirm ho gayi hai. Welcome to RIKZEN SAFE!`,
+              };
+            }
+          }
+        } catch {
+          // Permission denied or missing lookup doc means credential belongs to another account or was revoked
+        }
+
+        // Check if this matches current user's RIKZEN ID but failed cryptographic/active lookup => revoked or invalid token
+        if (profile && scanned.rikzenId === profile.rikzenId) {
+          return {
+            status: 'revoked',
+            rikzenId: scanned.rikzenId,
+            qrVersion: scanned.qrVersion,
+            issuedAt: scanned.issuedAt,
+            canUnlock: false,
+            message: 'Credential is revoked or invalid for this account. Please scan your active ID card.',
+          };
+        }
+
+        // Valid v2 RIKZEN ID structure belonging to a different registered user (zero cross-user PII exposure)
+        return {
+          status: 'other_account',
+          rikzenId: scanned.rikzenId,
+          qrVersion: scanned.qrVersion,
+          issuedAt: scanned.issuedAt,
+          canUnlock: false,
+          message:
+            'Valid RIKZEN SAFE Digital ID detected, registered to a different account (cannot unlock this safe).',
+        };
+      }
+
+      // Legacy Version 1 structured card (only accepted if account has not rotated to v2 qrLookupId)
+      if (
+        scanned.v === 1 &&
+        profile &&
+        !profile.qrLookupId &&
+        profile.rikzenId === scanned.rikzenId &&
+        scanned.uidHint === profile.userId.slice(0, 8)
+      ) {
+        return {
+          status: 'verified',
+          rikzenId: profile.rikzenId,
+          fullName: profile.fullName,
+          photoDataUrl: profile.photoDataUrl,
+          qrVersion: 1,
+          issuedAt: profile.issuedAt,
+          canUnlock: true,
+          message: `${profile.fullName.split(' ')[0]}, aapki ID confirm ho gayi hai. Welcome to RIKZEN SAFE!`,
+        };
+      }
+
+      return {
+        status: 'invalid',
+        rikzenId: scanned.rikzenId,
+        canUnlock: false,
+        message: 'Unrecognized or unauthorized Digital ID credential.',
+      };
+    },
+    [profile]
+  );
+
   const unlockAppWithQr = useCallback(
     async (scanned: ParsedRikzenQr): Promise<{ ok: boolean; error?: string }> => {
       if (!scanned?.rikzenId) {
-        return { ok: false, error: 'Invalid QR identity.' };
+        return { ok: false, error: 'Invalid Digital ID QR credential.' };
       }
-      try {
-        if (scanned.qrSecretToken && !scanned.qrSecretToken.startsWith('fallback_token_')) {
-          try {
-            const lookupId = await computeQrLookupId(scanned.rikzenId, scanned.qrSecretToken);
-            const qrSnap = await getDoc(doc(db, 'qr_credentials', lookupId));
-            if (qrSnap.exists()) {
-              const qrRecord = qrSnap.data() as QrCredentialRecord;
-              if (qrRecord.status === 'active') {
-                saveLocalQrSecret(scanned.rikzenId, scanned.qrVersion, scanned.qrSecretToken);
-                setActiveQrSecret(scanned.qrSecretToken);
-                setIsLocked(false);
-                sessionStorage.setItem('rikzen_last_active', String(Date.now()));
-                await logSecurityEvent('app_unlocked', `Unlocked via ID Card QR (v${scanned.qrVersion})`);
-                return { ok: true };
-              }
-            }
-          } catch {
-            // Ignore lookup failure and proceed to fallbacks
-          }
-        }
 
-        // Fallback: Check if current user profile matches scanned rikzenId
-        if (profile && profile.rikzenId === scanned.rikzenId) {
-          setIsLocked(false);
-          sessionStorage.setItem('rikzen_last_active', String(Date.now()));
-          await logSecurityEvent('app_unlocked', `Unlocked via ID Card QR (Profile match)`);
-          return { ok: true };
-        }
+      const rawLike =
+        scanned.v === 2 && scanned.qrSecretToken
+          ? JSON.stringify({
+              app: 'RIKZEN_SAFE',
+              v: 2,
+              id: scanned.rikzenId,
+              ver: scanned.qrVersion || 1,
+              k: scanned.qrSecretToken,
+              iss: scanned.issuedAt || '',
+            })
+          : JSON.stringify({
+              v: 1,
+              type: 'RIKZEN_SAFE_ID',
+              rikzenId: scanned.rikzenId,
+              uidHint: scanned.uidHint || '',
+              issuedAt: scanned.issuedAt || '',
+            });
 
-        // Fallback: Query users collection by rikzenId
-        const usersRef = collection(db, 'users');
-        const q = query(usersRef, where('rikzenId', '==', scanned.rikzenId));
-        const userSnap = await getDocs(q);
-        if (!userSnap.empty) {
-          const uProfile = userSnap.docs[0].data() as UserProfile;
-          if (uProfile.accountStatus === 'active') {
-            setIsLocked(false);
-            sessionStorage.setItem('rikzen_last_active', String(Date.now()));
-            await logSecurityEvent('app_unlocked', `Unlocked via ID Card QR (ID match)`);
-            return { ok: true };
-          }
-        }
-
-        return { ok: false, error: 'QR credential not recognized or account locked.' };
-      } catch (err) {
-        if (profile && profile.rikzenId === scanned.rikzenId) {
-          setIsLocked(false);
-          sessionStorage.setItem('rikzen_last_active', String(Date.now()));
-          return { ok: true };
-        }
-        return { ok: false, error: err instanceof Error ? err.message : 'QR validation failed.' };
+      const result = await verifyScannedQrIdentity(rawLike);
+      if (result.status !== 'verified' || !result.canUnlock) {
+        return { ok: false, error: result.message };
       }
+
+      if (scanned.qrSecretToken) {
+        saveLocalQrSecret(scanned.rikzenId, scanned.qrVersion || 1, scanned.qrSecretToken);
+        setActiveQrSecret(scanned.qrSecretToken);
+      }
+      setIsLocked(false);
+      sessionStorage.setItem('rikzen_last_active', String(Date.now()));
+      await logSecurityEvent('app_unlocked', `Unlocked via Digital ID QR (v${scanned.qrVersion || 1})`);
+      return { ok: true };
     },
-    [logSecurityEvent, profile]
+    [verifyScannedQrIdentity, logSecurityEvent]
   );
 
   const startCreateAccountGoogleSignIn = useCallback(async (): Promise<GoogleSignInOutcome> => {
@@ -873,26 +1218,299 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [pushToast]
   );
 
+  const isVaultConfigured = Boolean(profile?.vaultConfigured && profile?.vaultKeyWrapped);
+  const isVaultUnlocked = Boolean(vaultMek);
+
+  const setupVaultMasterPassword = useCallback(
+    async (masterPassword: string) => {
+      const uid = auth.currentUser?.uid;
+      if (!uid || !profile) throw new Error('Not signed in');
+      if (masterPassword.trim().length < 8) {
+        throw new Error('Master password must be at least 8 characters long.');
+      }
+      const mek = await generateMasterEncryptionKey();
+      const wrapped = await wrapMasterKeyWithPassphrase(mek, masterPassword);
+      try {
+        await updateDoc(doc(db, 'users', uid), {
+          vaultConfigured: true,
+          vaultKeyWrapped: wrapped.wrapped,
+          vaultKeyIv: wrapped.iv,
+          vaultKeySalt: wrapped.salt,
+          updatedAt: serverTimestamp(),
+        });
+        setProfile((prev) =>
+          prev
+            ? {
+                ...prev,
+                vaultConfigured: true,
+                vaultKeyWrapped: wrapped.wrapped,
+                vaultKeyIv: wrapped.iv,
+                vaultKeySalt: wrapped.salt,
+              }
+            : null
+        );
+        setVaultMek(mek);
+        await logSecurityEvent('vault_configured', 'Configured AES-256-GCM Secure Vault Master Key');
+        pushToast('success', 'Secure Vault configured & unlocked with AES-256-GCM encryption.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+        throw err;
+      }
+    },
+    [profile, logSecurityEvent, pushToast]
+  );
+
+  const unlockVault = useCallback(
+    async (masterPassword: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!profile?.vaultConfigured || !profile.vaultKeyWrapped || !profile.vaultKeyIv || !profile.vaultKeySalt) {
+        return { ok: false, error: 'Secure Vault is not configured yet.' };
+      }
+      try {
+        const mek = await unwrapMasterKeyWithPassphrase(
+          masterPassword,
+          profile.vaultKeyWrapped,
+          profile.vaultKeyIv,
+          profile.vaultKeySalt
+        );
+        setVaultMek(mek);
+        await logSecurityEvent('vault_unlocked', 'Unlocked Secure Vault');
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Incorrect master password. Unable to decrypt vault key.' };
+      }
+    },
+    [profile, logSecurityEvent]
+  );
+
+  const lockVault = useCallback(() => {
+    setVaultMek(null);
+    pushToast('info', 'Secure Vault locked.');
+  }, [pushToast]);
+
+  const saveVaultEntry = useCallback(
+    async (input: {
+      accountName: string;
+      category: string;
+      isFavorite?: boolean;
+      payload: Omit<DecryptedVaultPayload, 'history'>;
+    }) => {
+      const uid = auth.currentUser?.uid;
+      if (!uid) throw new Error('Not signed in');
+      if (!vaultMek) throw new Error('Unlock Secure Vault before saving passwords.');
+
+      const entryId = generateSafeId('vlt');
+      const fullPayload: DecryptedVaultPayload = {
+        ...input.payload,
+        history: [
+          {
+            changedAt: new Date().toISOString(),
+            note: 'Initial credential encrypted & stored',
+          },
+        ],
+      };
+      const { encryptedPayload, iv } = await encryptJsonWithMek(vaultMek, fullPayload);
+      try {
+        await setDoc(doc(db, 'password_vault', entryId), {
+          userId: uid,
+          accountName: input.accountName.trim().slice(0, 120) || 'Platform Credential',
+          category: (input.category || 'Website').trim().slice(0, 60),
+          isFavorite: Boolean(input.isFavorite),
+          encryptedPayload,
+          iv,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        pushToast('success', 'Credential encrypted (AES-256-GCM) and saved to Secure Vault.');
+        return entryId;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `password_vault/${entryId}`);
+        throw err;
+      }
+    },
+    [vaultMek, pushToast]
+  );
+
+  const updateVaultEntry = useCallback(
+    async (
+      id: string,
+      updates: {
+        accountName?: string;
+        category?: string;
+        isFavorite?: boolean;
+        payload?: Partial<Omit<DecryptedVaultPayload, 'history'>>;
+        changeNote?: string;
+      }
+    ) => {
+      if (!vaultMek) throw new Error('Unlock Secure Vault before updating passwords.');
+      const existingEntry = vaultEntries.find((e) => e.id === id);
+      if (!existingEntry) throw new Error('Vault entry not found.');
+
+      const currentPayload = await decryptJsonWithMek<DecryptedVaultPayload>(
+        vaultMek,
+        existingEntry.encryptedPayload,
+        existingEntry.iv
+      );
+
+      const passwordChanged =
+        updates.payload?.password !== undefined && updates.payload.password !== currentPayload.password;
+
+      const nextHistory = [...(currentPayload.history || [])];
+      if (passwordChanged || updates.changeNote) {
+        nextHistory.unshift({
+          changedAt: new Date().toISOString(),
+          note: updates.changeNote || (passwordChanged ? 'Password rotated' : 'Credential details updated'),
+        });
+      }
+
+      const mergedPayload: DecryptedVaultPayload = {
+        ...currentPayload,
+        ...(updates.payload || {}),
+        history: nextHistory.slice(0, 25),
+      };
+
+      const { encryptedPayload, iv } = await encryptJsonWithMek(vaultMek, mergedPayload);
+      try {
+        await updateDoc(doc(db, 'password_vault', id), {
+          accountName: (updates.accountName ?? existingEntry.accountName).trim().slice(0, 120),
+          category: (updates.category ?? existingEntry.category).trim().slice(0, 60),
+          isFavorite: updates.isFavorite ?? existingEntry.isFavorite,
+          encryptedPayload,
+          iv,
+          updatedAt: serverTimestamp(),
+        });
+        pushToast('success', 'Encrypted credential updated.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `password_vault/${id}`);
+        throw err;
+      }
+    },
+    [vaultMek, vaultEntries, pushToast]
+  );
+
+  const deleteVaultEntry = useCallback(
+    async (id: string) => {
+      try {
+        await deleteDoc(doc(db, 'password_vault', id));
+        pushToast('info', 'Credential permanently deleted from Secure Vault.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `password_vault/${id}`);
+        throw err;
+      }
+    },
+    [pushToast]
+  );
+
+  const decryptVaultEntry = useCallback(
+    async (entry: PasswordVaultRecord): Promise<DecryptedVaultPayload> => {
+      if (!vaultMek) throw new Error('Vault is locked. Enter your Master Password to decrypt.');
+      return decryptJsonWithMek<DecryptedVaultPayload>(vaultMek, entry.encryptedPayload, entry.iv);
+    },
+    [vaultMek]
+  );
+
+  const exportEncryptedSensitiveBackup = useCallback(
+    async (selectedProjects: Project[], exportPassphrase: string): Promise<string> => {
+      if (!vaultMek) throw new Error('Unlock Secure Vault before exporting encrypted sensitive backup.');
+      if (exportPassphrase.trim().length < 10) {
+        throw new Error('Export encryption passphrase must be at least 10 characters.');
+      }
+
+      const decryptedVault: Array<{
+        id: string;
+        accountName: string;
+        category: string;
+        data: DecryptedVaultPayload;
+      }> = [];
+
+      const projectIds = new Set(selectedProjects.map((p) => p.id));
+      for (const entry of vaultEntries) {
+        try {
+          const data = await decryptJsonWithMek<DecryptedVaultPayload>(
+            vaultMek,
+            entry.encryptedPayload,
+            entry.iv
+          );
+          if (!data.projectId || projectIds.has(data.projectId)) {
+            decryptedVault.push({
+              id: entry.id,
+              accountName: entry.accountName,
+              category: entry.category,
+              data,
+            });
+          }
+        } catch {
+          // Skip unreadable entries
+        }
+      }
+
+      const exportKey = await generateMasterEncryptionKey();
+      const wrappedExportKey = await wrapMasterKeyWithPassphrase(exportKey, exportPassphrase);
+      const { encryptedPayload, iv } = await encryptJsonWithMek(exportKey, {
+        projects: selectedProjects,
+        vaultCredentials: decryptedVault,
+        exportedAt: new Date().toISOString(),
+        owner: settings?.ownerName || profile?.fullName || '',
+        company: settings?.companyName || '',
+      });
+
+      const bundle = {
+        app: 'RIKZEN SAFE WORLD',
+        format: 'RIKZEN-ENCRYPTED-BACKUP-V1',
+        cipher: 'AES-256-GCM',
+        kdf: 'PBKDF2-SHA256-200000',
+        exportedAt: new Date().toISOString(),
+        keyEnvelope: wrappedExportKey,
+        iv,
+        ciphertext: encryptedPayload,
+      };
+      return JSON.stringify(bundle, null, 2);
+    },
+    [vaultMek, vaultEntries, settings, profile]
+  );
+
   const createProject = useCallback(
     async (input: Omit<Project, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => {
       const uid = auth.currentUser?.uid;
       if (!uid) throw new Error('Not signed in');
       const projectId = generateSafeId('prj');
+      const todayIso = new Date().toISOString().split('T')[0];
+      const initialHistory: ProjectHistoryEntry[] =
+        input.history && input.history.length > 0
+          ? sanitizeHistory(input.history)
+          : [
+              {
+                timestamp: new Date().toISOString(),
+                action: 'Created',
+                summary: `Created website project "${input.projectName.trim()}"`,
+              },
+            ];
+
       try {
         await setDoc(doc(db, 'projects', projectId), {
           userId: uid,
           projectName: input.projectName.trim().slice(0, 120),
-          description: (input.description || '').trim().slice(0, 1000),
-          websiteURL: (input.websiteURL || '').trim().slice(0, 240),
+          description: (input.description || '').trim().slice(0, 1500),
+          websiteURL: (input.websiteURL || '').trim().slice(0, 320),
+          logoImage: (input.logoImage || '').slice(0, 180000),
           image: (input.image || '').slice(0, 180000),
-          category: (input.category || 'General').trim().slice(0, 60),
+          category: (input.category || 'Web App').trim().slice(0, 60),
           status: input.status || 'development',
           hostingPlatform: (input.hostingPlatform || '').trim().slice(0, 60),
-          notes: (input.notes || '').trim().slice(0, 1000),
+          creationDate: (input.creationDate || todayIso).slice(0, 30),
+          lastUpdatedDate: (input.lastUpdatedDate || todayIso).slice(0, 30),
+          notes: (input.notes || '').trim().slice(0, 4000),
+          netlify: sanitizeNetlify(input.netlify),
+          aiStudio: sanitizeAiStudio(input.aiStudio),
+          chatgpt: sanitizeChatGpt(input.chatgpt),
+          firebase: sanitizeFirebase(input.firebase),
+          github: sanitizeGithub(input.github),
+          adminLogin: sanitizeAdminLogin(input.adminLogin),
+          otherPlatforms: sanitizeOtherPlatforms(input.otherPlatforms),
+          history: initialHistory,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        pushToast('success', 'Project created.');
+        pushToast('success', 'Website project saved successfully.');
         return projectId;
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `projects/${projectId}`);
@@ -903,32 +1521,54 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const updateProject = useCallback(
-    async (id: string, updates: Partial<Omit<Project, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => {
+    async (
+      id: string,
+      updates: Partial<Omit<Project, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>,
+      historySummary?: string
+    ) => {
       try {
+        const existingProject = projects.find((p) => p.id === id);
         const payload: Record<string, any> = { updatedAt: serverTimestamp() };
         if (updates.projectName !== undefined) payload.projectName = updates.projectName.trim().slice(0, 120);
-        if (updates.description !== undefined) payload.description = updates.description.trim().slice(0, 1000);
-        if (updates.websiteURL !== undefined) payload.websiteURL = updates.websiteURL.trim().slice(0, 240);
+        if (updates.description !== undefined) payload.description = updates.description.trim().slice(0, 1500);
+        if (updates.websiteURL !== undefined) payload.websiteURL = updates.websiteURL.trim().slice(0, 320);
+        if (updates.logoImage !== undefined) payload.logoImage = updates.logoImage.slice(0, 180000);
         if (updates.image !== undefined) payload.image = updates.image.slice(0, 180000);
         if (updates.category !== undefined) payload.category = updates.category.trim().slice(0, 60);
         if (updates.status !== undefined) payload.status = updates.status;
         if (updates.hostingPlatform !== undefined) payload.hostingPlatform = updates.hostingPlatform.trim().slice(0, 60);
-        if (updates.notes !== undefined) payload.notes = updates.notes.trim().slice(0, 1000);
-        if (updates.netlify !== undefined) payload.netlify = updates.netlify;
-        if (updates.aiStudio !== undefined) payload.aiStudio = updates.aiStudio;
-        if (updates.chatgpt !== undefined) payload.chatgpt = updates.chatgpt;
-        if (updates.firebase !== undefined) payload.firebase = updates.firebase;
-        if (updates.github !== undefined) payload.github = updates.github;
-        if (updates.adminLogin !== undefined) payload.adminLogin = updates.adminLogin;
-        if (updates.otherPlatforms !== undefined) payload.otherPlatforms = updates.otherPlatforms;
+        if (updates.creationDate !== undefined) payload.creationDate = updates.creationDate.slice(0, 30);
+        if (updates.lastUpdatedDate !== undefined) {
+          payload.lastUpdatedDate = updates.lastUpdatedDate.slice(0, 30);
+        } else {
+          payload.lastUpdatedDate = new Date().toISOString().split('T')[0];
+        }
+        if (updates.notes !== undefined) payload.notes = updates.notes.trim().slice(0, 4000);
+        if (updates.netlify !== undefined) payload.netlify = sanitizeNetlify(updates.netlify);
+        if (updates.aiStudio !== undefined) payload.aiStudio = sanitizeAiStudio(updates.aiStudio);
+        if (updates.chatgpt !== undefined) payload.chatgpt = sanitizeChatGpt(updates.chatgpt);
+        if (updates.firebase !== undefined) payload.firebase = sanitizeFirebase(updates.firebase);
+        if (updates.github !== undefined) payload.github = sanitizeGithub(updates.github);
+        if (updates.adminLogin !== undefined) payload.adminLogin = sanitizeAdminLogin(updates.adminLogin);
+        if (updates.otherPlatforms !== undefined) {
+          payload.otherPlatforms = sanitizeOtherPlatforms(updates.otherPlatforms);
+        }
+
+        const prevHistory = existingProject?.history || [];
+        const newEntry: ProjectHistoryEntry = {
+          timestamp: new Date().toISOString(),
+          action: updates.status === 'archived' ? 'Archived' : 'Updated',
+          summary: historySummary || 'Updated project details and platform settings',
+        };
+        payload.history = sanitizeHistory([newEntry, ...(updates.history ?? prevHistory)]);
 
         await updateDoc(doc(db, 'projects', id), payload);
-        pushToast('success', 'Project updated.');
+        pushToast('success', 'Website project updated.');
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `projects/${id}`);
       }
     },
-    [pushToast]
+    [projects, pushToast]
   );
 
   const deleteProject = useCallback(
@@ -1014,20 +1654,67 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const uid = auth.currentUser?.uid;
       if (!uid) throw new Error('Not signed in');
       const reminderId = generateSafeId('udhar');
+      const todayIso = new Date().toISOString().split('T')[0];
+      const dateGiven = (input.dateGiven || todayIso).slice(0, 30);
+      const givenAmt = Math.max(0, Number(input.amount) || 0);
+      const receivedAmt = Math.max(0, Number(input.amountReceived) || 0);
+
+      let txs: UdharTransaction[] =
+        input.transactions && input.transactions.length > 0
+          ? sanitizeUdharTransactions(input.transactions)
+          : [];
+
+      if (txs.length === 0) {
+        if (givenAmt > 0) {
+          txs.push({
+            id: generateSafeId('utx'),
+            date: dateGiven,
+            type: 'given',
+            amount: givenAmt,
+            details: input.notes?.trim() ? input.notes.trim().slice(0, 200) : 'Initial Udhaar given',
+          });
+        }
+        if (receivedAmt > 0) {
+          txs.push({
+            id: generateSafeId('utx'),
+            date: dateGiven,
+            type: 'received',
+            amount: receivedAmt,
+            details: 'Initial amount received',
+          });
+        }
+      }
+
+      const totalGiven = txs
+        .filter((t) => t.type === 'given')
+        .reduce((sum, t) => sum + t.amount, 0);
+      const totalReceived = txs
+        .filter((t) => t.type === 'received')
+        .reduce((sum, t) => sum + t.amount, 0);
+      const computedStatus: 'pending' | 'settled' =
+        input.status === 'settled' || (totalGiven > 0 && totalReceived >= totalGiven)
+          ? 'settled'
+          : 'pending';
+
       try {
         await setDoc(doc(db, 'udhar_reminders', reminderId), {
           userId: uid,
           personName: input.personName.trim().slice(0, 120),
           mobile: (input.mobile || '').trim().slice(0, 24),
-          amount: Number(input.amount) || 0,
-          dateGiven: input.dateGiven || new Date().toISOString().split('T')[0],
-          returnDate: input.returnDate || new Date().toISOString().split('T')[0],
-          notes: (input.notes || '').trim().slice(0, 1000),
-          status: input.status || 'pending',
+          photoDataUrl: (input.photoDataUrl || '').slice(0, 180000),
+          address: (input.address || '').trim().slice(0, 300),
+          amount: totalGiven || givenAmt,
+          amountReceived: totalReceived,
+          dateGiven,
+          returnDate: (input.returnDate || '').slice(0, 30),
+          notes: (input.notes || '').trim().slice(0, 1500),
+          agreementDetails: (input.agreementDetails || '').trim().slice(0, 1500),
+          transactions: txs,
+          status: computedStatus,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        pushToast('success', 'Udhar reminder saved successfully.');
+        pushToast('success', 'Normal Udhaar account saved.');
         return reminderId;
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `udhar_reminders/${reminderId}`);
@@ -1040,17 +1727,32 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const updateUdharReminder = useCallback(
     async (id: string, updates: Partial<Omit<UdharReminder, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => {
       try {
-        const payload: Record<string, any> = { updatedAt: serverTimestamp() };
+        const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
         if (updates.personName !== undefined) payload.personName = updates.personName.trim().slice(0, 120);
         if (updates.mobile !== undefined) payload.mobile = updates.mobile.trim().slice(0, 24);
-        if (updates.amount !== undefined) payload.amount = Number(updates.amount) || 0;
-        if (updates.dateGiven !== undefined) payload.dateGiven = updates.dateGiven;
-        if (updates.returnDate !== undefined) payload.returnDate = updates.returnDate;
-        if (updates.notes !== undefined) payload.notes = updates.notes.trim().slice(0, 1000);
+        if (updates.photoDataUrl !== undefined) payload.photoDataUrl = updates.photoDataUrl.slice(0, 180000);
+        if (updates.address !== undefined) payload.address = updates.address.trim().slice(0, 300);
+        if (updates.amount !== undefined) payload.amount = Math.max(0, Number(updates.amount) || 0);
+        if (updates.amountReceived !== undefined) payload.amountReceived = Math.max(0, Number(updates.amountReceived) || 0);
+        if (updates.dateGiven !== undefined) payload.dateGiven = updates.dateGiven.slice(0, 30);
+        if (updates.returnDate !== undefined) payload.returnDate = updates.returnDate.slice(0, 30);
+        if (updates.notes !== undefined) payload.notes = updates.notes.trim().slice(0, 1500);
+        if (updates.agreementDetails !== undefined) payload.agreementDetails = updates.agreementDetails.trim().slice(0, 1500);
+        if (updates.transactions !== undefined) {
+          const cleanTxs = sanitizeUdharTransactions(updates.transactions);
+          payload.transactions = cleanTxs;
+          const totalGiven = cleanTxs.filter((t) => t.type === 'given').reduce((s, t) => s + t.amount, 0);
+          const totalReceived = cleanTxs.filter((t) => t.type === 'received').reduce((s, t) => s + t.amount, 0);
+          payload.amount = totalGiven;
+          payload.amountReceived = totalReceived;
+          if (updates.status === undefined) {
+            payload.status = totalGiven > 0 && totalReceived >= totalGiven ? 'settled' : 'pending';
+          }
+        }
         if (updates.status !== undefined) payload.status = updates.status;
 
         await updateDoc(doc(db, 'udhar_reminders', id), payload);
-        pushToast('success', 'Udhar reminder updated.');
+        pushToast('success', 'Udhaar record updated.');
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `udhar_reminders/${id}`);
       }
@@ -1058,13 +1760,191 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [pushToast]
   );
 
+  const addUdharTransaction = useCallback(
+    async (recordId: string, tx: Omit<UdharTransaction, 'id'>) => {
+      const record = udharReminders.find((r) => r.id === recordId);
+      if (!record) throw new Error('Udhaar record not found.');
+      const existingTxs: UdharTransaction[] =
+        record.transactions && record.transactions.length > 0
+          ? [...record.transactions]
+          : [
+              ...(record.amount > 0
+                ? [
+                    {
+                      id: generateSafeId('utx'),
+                      date: record.dateGiven || new Date().toISOString().split('T')[0],
+                      type: 'given' as const,
+                      amount: record.amount,
+                      details: record.notes || 'Initial Udhaar given',
+                    },
+                  ]
+                : []),
+              ...(record.amountReceived && record.amountReceived > 0
+                ? [
+                    {
+                      id: generateSafeId('utx'),
+                      date: record.dateGiven || new Date().toISOString().split('T')[0],
+                      type: 'received' as const,
+                      amount: record.amountReceived,
+                      details: 'Amount received',
+                    },
+                  ]
+                : []),
+            ];
+
+      const nextTxs = sanitizeUdharTransactions([
+        ...existingTxs,
+        {
+          id: generateSafeId('utx'),
+          date: tx.date || new Date().toISOString().split('T')[0],
+          type: tx.type,
+          amount: Math.max(0, Number(tx.amount) || 0),
+          details: tx.details.trim() || (tx.type === 'received' ? 'Payment received' : 'Additional Udhaar given'),
+        },
+      ]);
+
+      await updateUdharReminder(recordId, { transactions: nextTxs });
+    },
+    [udharReminders, updateUdharReminder]
+  );
+
+  const deleteUdharTransaction = useCallback(
+    async (recordId: string, txId: string) => {
+      const record = udharReminders.find((r) => r.id === recordId);
+      if (!record || !record.transactions) return;
+      const nextTxs = record.transactions.filter((t) => t.id !== txId);
+      await updateUdharReminder(recordId, { transactions: nextTxs });
+    },
+    [udharReminders, updateUdharReminder]
+  );
+
   const deleteUdharReminder = useCallback(
     async (id: string) => {
       try {
         await deleteDoc(doc(db, 'udhar_reminders', id));
-        pushToast('info', 'Udhar reminder deleted.');
+        pushToast('info', 'Udhaar record deleted.');
       } catch (err) {
         handleFirestoreError(err, OperationType.DELETE, `udhar_reminders/${id}`);
+      }
+    },
+    [pushToast]
+  );
+
+  const createByaajRecord = useCallback(
+    async (input: Omit<ByaajRecord, 'id' | 'userId' | 'createdAt' | 'updatedAt'>) => {
+      const uid = auth.currentUser?.uid;
+      if (!uid) throw new Error('Not signed in');
+      const byaajId = generateSafeId('byj');
+      const principal = Math.max(1, Number(input.principalAmount) || 0);
+      const agreed = Math.max(principal, Number(input.agreedTotalCollection) || principal);
+      const payments = sanitizeByaajPayments(input.payments);
+      const totalRec = payments.reduce((s, p) => s + p.amount, 0);
+      const status: 'active' | 'settled' =
+        input.status === 'settled' || totalRec >= agreed ? 'settled' : 'active';
+
+      try {
+        await setDoc(doc(db, 'byaaj_records', byaajId), {
+          userId: uid,
+          personName: input.personName.trim().slice(0, 120),
+          mobile: (input.mobile || '').trim().slice(0, 24),
+          photoDataUrl: (input.photoDataUrl || '').slice(0, 180000),
+          address: (input.address || '').trim().slice(0, 300),
+          principalAmount: principal,
+          dateGiven: (input.dateGiven || new Date().toISOString().split('T')[0]).slice(0, 30),
+          collectionDate: (input.collectionDate || new Date().toISOString().split('T')[0]).slice(0, 30),
+          agreedTotalCollection: agreed,
+          notes: (input.notes || '').trim().slice(0, 1500),
+          status,
+          payments,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        pushToast('success', 'Byaaj agreement saved.');
+        return byaajId;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `byaaj_records/${byaajId}`);
+        throw err;
+      }
+    },
+    [pushToast]
+  );
+
+  const updateByaajRecord = useCallback(
+    async (id: string, updates: Partial<Omit<ByaajRecord, 'id' | 'userId' | 'createdAt' | 'updatedAt'>>) => {
+      try {
+        const existing = byaajRecords.find((b) => b.id === id);
+        const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+        if (updates.personName !== undefined) payload.personName = updates.personName.trim().slice(0, 120);
+        if (updates.mobile !== undefined) payload.mobile = updates.mobile.trim().slice(0, 24);
+        if (updates.photoDataUrl !== undefined) payload.photoDataUrl = updates.photoDataUrl.slice(0, 180000);
+        if (updates.address !== undefined) payload.address = updates.address.trim().slice(0, 300);
+        const nextPrincipal =
+          updates.principalAmount !== undefined
+            ? Math.max(1, Number(updates.principalAmount) || 1)
+            : existing?.principalAmount || 1;
+        if (updates.principalAmount !== undefined) payload.principalAmount = nextPrincipal;
+        if (updates.dateGiven !== undefined) payload.dateGiven = updates.dateGiven.slice(0, 30);
+        if (updates.collectionDate !== undefined) payload.collectionDate = updates.collectionDate.slice(0, 30);
+        const nextAgreed =
+          updates.agreedTotalCollection !== undefined
+            ? Math.max(nextPrincipal, Number(updates.agreedTotalCollection) || nextPrincipal)
+            : existing?.agreedTotalCollection || nextPrincipal;
+        if (updates.agreedTotalCollection !== undefined) payload.agreedTotalCollection = nextAgreed;
+        if (updates.notes !== undefined) payload.notes = updates.notes.trim().slice(0, 1500);
+        if (updates.payments !== undefined) {
+          const cleanPayments = sanitizeByaajPayments(updates.payments);
+          payload.payments = cleanPayments;
+          const totalRec = cleanPayments.reduce((s, p) => s + p.amount, 0);
+          if (updates.status === undefined) {
+            payload.status = totalRec >= nextAgreed ? 'settled' : 'active';
+          }
+        }
+        if (updates.status !== undefined) payload.status = updates.status;
+
+        await updateDoc(doc(db, 'byaaj_records', id), payload);
+        pushToast('success', 'Byaaj record updated.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `byaaj_records/${id}`);
+      }
+    },
+    [byaajRecords, pushToast]
+  );
+
+  const addByaajPayment = useCallback(
+    async (recordId: string, payment: Omit<ByaajPayment, 'id'>) => {
+      const record = byaajRecords.find((b) => b.id === recordId);
+      if (!record) throw new Error('Byaaj record not found.');
+      const nextPayments = sanitizeByaajPayments([
+        ...(record.payments || []),
+        {
+          id: generateSafeId('bpay'),
+          date: payment.date || new Date().toISOString().split('T')[0],
+          amount: Math.max(0, Number(payment.amount) || 0),
+          details: payment.details.trim() || 'Partial Byaaj payment received',
+        },
+      ]);
+      await updateByaajRecord(recordId, { payments: nextPayments });
+    },
+    [byaajRecords, updateByaajRecord]
+  );
+
+  const deleteByaajPayment = useCallback(
+    async (recordId: string, paymentId: string) => {
+      const record = byaajRecords.find((b) => b.id === recordId);
+      if (!record) return;
+      const nextPayments = (record.payments || []).filter((p) => p.id !== paymentId);
+      await updateByaajRecord(recordId, { payments: nextPayments });
+    },
+    [byaajRecords, updateByaajRecord]
+  );
+
+  const deleteByaajRecord = useCallback(
+    async (id: string) => {
+      try {
+        await deleteDoc(doc(db, 'byaaj_records', id));
+        pushToast('info', 'Byaaj record deleted.');
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `byaaj_records/${id}`);
       }
     },
     [pushToast]
@@ -1079,6 +1959,10 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSecurityEvents([]);
       setProjects([]);
       setProjectAccounts([]);
+      setUdharReminders([]);
+      setByaajRecords([]);
+      setVaultEntries([]);
+      setVaultMek(null);
       setActiveQrSecret(null);
       pushToast('info', 'Signed out successfully.');
     } catch {
@@ -1108,6 +1992,12 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const udhSnaps = await getDocs(query(collection(db, 'udhar_reminders'), where('userId', '==', uid)));
       for (const d of udhSnaps.docs) batch.delete(d.ref);
 
+      const byjSnaps = await getDocs(query(collection(db, 'byaaj_records'), where('userId', '==', uid)));
+      for (const b of byjSnaps.docs) batch.delete(b.ref);
+
+      const vltSnaps = await getDocs(query(collection(db, 'password_vault'), where('userId', '==', uid)));
+      for (const v of vltSnaps.docs) batch.delete(v.ref);
+
       if (profile?.qrLookupId) {
         batch.delete(doc(db, 'qr_credentials', profile.qrLookupId));
       }
@@ -1120,6 +2010,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setProfile(null);
       setSettings(null);
+      setVaultMek(null);
       pushToast('info', 'Account and all data deleted permanently.');
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Failed to delete account. Please re-authenticate.');
@@ -1138,6 +2029,18 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       projects,
       projectAccounts,
       udharReminders,
+      byaajRecords,
+      vaultEntries,
+      isVaultConfigured,
+      isVaultUnlocked,
+      setupVaultMasterPassword,
+      unlockVault,
+      lockVault,
+      saveVaultEntry,
+      updateVaultEntry,
+      deleteVaultEntry,
+      decryptVaultEntry,
+      exportEncryptedSensitiveBackup,
       createProject,
       updateProject,
       deleteProject,
@@ -1146,7 +2049,14 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       deleteProjectAccount,
       createUdharReminder,
       updateUdharReminder,
+      addUdharTransaction,
+      deleteUdharTransaction,
       deleteUdharReminder,
+      createByaajRecord,
+      updateByaajRecord,
+      addByaajPayment,
+      deleteByaajPayment,
+      deleteByaajRecord,
       currentDeviceKey,
       isCurrentDeviceTrusted,
       biometricSupported,
@@ -1154,6 +2064,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       onboardingCardPreview,
       dismissOnboardingCardPreview,
       isLocked,
+      verifyScannedQrIdentity,
       unlockAppWithQr,
       lockApp,
       toasts,
@@ -1186,6 +2097,18 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       projects,
       projectAccounts,
       udharReminders,
+      byaajRecords,
+      vaultEntries,
+      isVaultConfigured,
+      isVaultUnlocked,
+      setupVaultMasterPassword,
+      unlockVault,
+      lockVault,
+      saveVaultEntry,
+      updateVaultEntry,
+      deleteVaultEntry,
+      decryptVaultEntry,
+      exportEncryptedSensitiveBackup,
       createProject,
       updateProject,
       deleteProject,
@@ -1194,7 +2117,14 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       deleteProjectAccount,
       createUdharReminder,
       updateUdharReminder,
+      addUdharTransaction,
+      deleteUdharTransaction,
       deleteUdharReminder,
+      createByaajRecord,
+      updateByaajRecord,
+      addByaajPayment,
+      deleteByaajPayment,
+      deleteByaajRecord,
       currentDeviceKey,
       isCurrentDeviceTrusted,
       biometricSupported,
@@ -1202,6 +2132,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       onboardingCardPreview,
       dismissOnboardingCardPreview,
       isLocked,
+      verifyScannedQrIdentity,
       unlockAppWithQr,
       lockApp,
       toasts,
