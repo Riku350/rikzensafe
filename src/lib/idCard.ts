@@ -158,10 +158,10 @@ export async function generateQrDataUrl(
   const payload = buildQrIdentityPayload(profile, qrSecretToken);
   return QRCode.toDataURL(payload, {
     width: size,
-    margin: 3,
+    margin: 4,
     errorCorrectionLevel: 'M',
     color: {
-      dark: '#172033',
+      dark: '#000000',
       light: '#FFFFFF',
     },
   });

@@ -103,6 +103,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     setVerifyResult(null);
     setInlineError(null);
     setIsVerifying(false);
+    lastDecodedRef.current = null;
     pausedRef.current = false;
     decoderRef.current?.resetFrameClock();
   }, [clearAutoTimers]);
@@ -129,6 +130,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     if (externalError) {
       setInlineError(externalError);
       setIsVerifying(false);
+      lastDecodedRef.current = null;
       pausedRef.current = false;
     }
   }, [externalError]);
@@ -210,11 +212,15 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             : 'Invalid or revoked RIKZEN ID Card. Please scan your active ID Card.'
         );
         setIsVerifying(false);
+        lastDecodedRef.current = null;
         pausedRef.current = false;
       }
     },
     [mode, onScanSuccess, verifyScannedQrIdentity, settings?.voiceWelcomeEnabled]
   );
+
+  const processRawQrRef = useRef(processRawQr);
+  processRawQrRef.current = processRawQr;
 
   // Persistent camera stream + fast continuous scan loop
   useEffect(() => {
@@ -240,6 +246,9 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         const video = videoRef.current;
         if (video) {
           video.srcObject = stream;
+          video.onloadedmetadata = () => {
+            void video.play().catch(() => {});
+          };
           await video.play().catch(() => {});
         }
 
@@ -268,7 +277,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                 .decodeVideoFrame(vid)
                 .then((qrText) => {
                   if (active && qrText && !pausedRef.current) {
-                    void processRawQr(qrText, false);
+                    void processRawQrRef.current(qrText, false);
                   }
                 })
                 .finally(() => {
@@ -294,7 +303,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
       active = false;
       stopCamera();
     };
-  }, [facingMode, cameraRetryKey, stopCamera, processRawQr]);
+  }, [facingMode, cameraRetryKey, stopCamera]);
 
   const toggleTorch = async () => {
     const stream = activeStreamRef.current;
@@ -316,14 +325,19 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     if (!file) return;
     e.target.value = '';
     setInlineError(null);
+    setIsVerifying(true);
     try {
       const qrText = await decodeQrFromImageFile(file);
       if (qrText) {
         await processRawQr(qrText, true);
       } else {
-        setInlineError('No readable QR code was found in that image.');
+        setIsVerifying(false);
+        setInlineError(
+          'No readable QR code was found in that image. Please upload a clear Front RIKZEN Digital ID Card image or screenshot.'
+        );
       }
     } catch {
+      setIsVerifying(false);
       setInlineError('Could not read the selected image file.');
     }
   };
@@ -380,6 +394,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           <div className="relative w-full aspect-square max-w-[320px] mx-auto rounded-2xl bg-[#F8FAFC] border border-[#E5EAF1] overflow-hidden flex items-center justify-center">
             <video
               ref={videoRef}
+              autoPlay
               playsInline
               muted
               className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-150 ${

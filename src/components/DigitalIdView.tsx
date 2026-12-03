@@ -371,6 +371,39 @@ export const DigitalIdView: React.FC = () => {
         </div>
       </div>
 
+      {/* Notice when rotated v2+ QR key is not yet synced to this browser */}
+      {profile.qrLookupId && !activeQrSecret && (profile.qrVersion || 1) >= 2 && (
+        <div className="max-w-[680px] mx-auto rounded-2xl border border-amber-200 bg-amber-50/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-900 space-y-0.5">
+              <p className="font-semibold">
+                Card v{profile.qrVersion} key is not stored on this browser yet
+              </p>
+              <p className="text-amber-800/90 leading-relaxed">
+                Scan your previously downloaded v{profile.qrVersion} ID Card once in the Instant QR Scanner to sync it here, or tap Re-generate to issue a fresh active card on this device.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowInstantScanner(true)}
+              className="min-h-[36px] rounded-xl bg-white border border-amber-300 px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+            >
+              Sync via Scan
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowRegenerateConfirm(true)}
+              className="min-h-[36px] rounded-xl bg-[#2563EB] px-3 text-xs font-semibold text-white hover:bg-[#1D4ED8] cursor-pointer"
+            >
+              Re-generate
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Download & Print Controls */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 max-w-[680px] mx-auto">
         <button

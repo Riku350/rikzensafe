@@ -101,6 +101,7 @@ export const QrScannerView: React.FC = () => {
     setVerifyResult(null);
     setInlineError(null);
     setIsVerifying(false);
+    lastDecodedRef.current = null;
     pausedRef.current = false;
     decoderRef.current?.resetFrameClock();
   }, [clearAutoTimers]);
@@ -183,6 +184,9 @@ export const QrScannerView: React.FC = () => {
     [verifyScannedQrIdentity, settings?.voiceWelcomeEnabled]
   );
 
+  const processRawQrRef = useRef(processRawQr);
+  processRawQrRef.current = processRawQr;
+
   // Start rear camera immediately and maintain continuous live scan loop
   useEffect(() => {
     let active = true;
@@ -206,6 +210,9 @@ export const QrScannerView: React.FC = () => {
         const video = videoRef.current;
         if (video) {
           video.srcObject = stream;
+          video.onloadedmetadata = () => {
+            void video.play().catch(() => {});
+          };
           await video.play().catch(() => {});
         }
 
@@ -234,7 +241,7 @@ export const QrScannerView: React.FC = () => {
                 .decodeVideoFrame(vid)
                 .then((qrText) => {
                   if (active && qrText && !pausedRef.current) {
-                    void processRawQr(qrText, false);
+                    void processRawQrRef.current(qrText, false);
                   }
                 })
                 .finally(() => {
@@ -260,7 +267,7 @@ export const QrScannerView: React.FC = () => {
       active = false;
       stopCamera();
     };
-  }, [facingMode, cameraRetryKey, stopCamera, processRawQr]);
+  }, [facingMode, cameraRetryKey, stopCamera]);
 
   const toggleTorch = async () => {
     const stream = activeStreamRef.current;
@@ -282,14 +289,19 @@ export const QrScannerView: React.FC = () => {
     if (!file) return;
     e.target.value = '';
     setInlineError(null);
+    setIsVerifying(true);
     try {
       const qrText = await decodeQrFromImageFile(file);
       if (qrText) {
         await processRawQr(qrText, true);
       } else {
-        setInlineError('No readable QR code was found in that image.');
+        setIsVerifying(false);
+        setInlineError(
+          'No readable QR code was found in that image. Please upload a clear Front RIKZEN Digital ID Card image or screenshot.'
+        );
       }
     } catch {
+      setIsVerifying(false);
       setInlineError('Could not read the selected image file.');
     }
   };
@@ -344,6 +356,7 @@ export const QrScannerView: React.FC = () => {
           <div className="relative w-full aspect-[4/3] sm:aspect-video max-h-[380px] rounded-2xl bg-[#F8FAFC] border border-[#E5EAF1] overflow-hidden flex items-center justify-center">
             <video
               ref={videoRef}
+              autoPlay
               playsInline
               muted
               className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-150 ${
