@@ -25,6 +25,13 @@ const MARGIN_X = 14;
 const CONTENT_W = PAGE_W - MARGIN_X * 2;
 const BOTTOM_LIMIT = PAGE_H - 22;
 
+export interface GeneratedPdfBundle {
+  doc: jsPDF;
+  fileName: string;
+  blob: Blob;
+  file: File;
+}
+
 export function formatINR(amount: number): string {
   const safe = Number.isFinite(amount) ? amount : 0;
   const rounded = Math.round(safe * 100) / 100;
@@ -107,6 +114,7 @@ export interface UdharSummary {
   totalReceived: number;
   remainingBalance: number;
   transactions: UdharTransaction[];
+  lastTransactionDate: string;
   isSettled: boolean;
 }
 
@@ -131,12 +139,15 @@ export function computeUdharSummary(record: UdharReminder): UdharSummary {
 
   const remainingBalance = Math.max(0, totalGiven - totalReceived);
   const isSettled = record.status === 'settled' || (totalGiven > 0 && remainingBalance === 0);
+  const lastTx = transactions.length > 0 ? transactions[transactions.length - 1] : null;
+  const lastTransactionDate = lastTx?.date || record.dateGiven || '';
 
   return {
     totalGiven,
     totalReceived,
     remainingBalance,
     transactions,
+    lastTransactionDate,
     isSettled,
   };
 }
@@ -151,6 +162,7 @@ export interface ByaajSummary {
   totalReceived: number;
   remainingBalance: number;
   payments: ByaajPayment[];
+  lastPaymentDate: string;
   isSettled: boolean;
 }
 
@@ -179,6 +191,8 @@ export function computeByaajSummary(record: ByaajRecord): ByaajSummary {
   const totalReceived = payments.reduce((sum, p) => sum + Math.max(0, Number(p.amount) || 0), 0);
   const remainingBalance = Math.max(0, agreedTotal - totalReceived);
   const isSettled = record.status === 'settled' || (agreedTotal > 0 && remainingBalance === 0);
+  const lastPayment = payments.length > 0 ? payments[payments.length - 1] : null;
+  const lastPaymentDate = lastPayment?.date || record.dateGiven || '';
 
   return {
     principal,
@@ -190,6 +204,7 @@ export function computeByaajSummary(record: ByaajRecord): ByaajSummary {
     totalReceived,
     remainingBalance,
     payments,
+    lastPaymentDate,
     isSettled,
   };
 }
@@ -197,6 +212,105 @@ export function computeByaajSummary(record: ByaajRecord): ByaajSummary {
 function sanitize(val?: string | null): string {
   if (!val) return '';
   return String(val).replace(/\r\n/g, '\n').replace(/\t/g, '  ').trim();
+}
+
+/**
+ * Generates an automatic, respectful Hindi payment reminder for a Normal Udhaar account.
+ * Strictly uses real saved figures and only mentions a return date when one exists.
+ */
+export function generateUdhaarHindiMessage(
+  record: UdharReminder,
+  settings: UserSettings | null
+): string {
+  const summary = computeUdharSummary(record);
+  const company = sanitize(settings?.companyName) || 'RIKZEN SAFE';
+  const name = sanitize(record.personName) || 'ग्राहक';
+
+  const lines: string[] = [
+    `नमस्ते ${name} जी,`,
+    '',
+    `${company} की तरफ से आपके उधार खाते का विवरण:`,
+    '',
+    `• कुल उधार दिया गया: ${formatINR(summary.totalGiven)}`,
+    `• कुल भुगतान प्राप्त: ${formatINR(summary.totalReceived)}`,
+    `• शेष बकाया राशि: ${formatINR(summary.remainingBalance)}`,
+  ];
+
+  if (record.returnDate) {
+    lines.push(`• तय वापसी तारीख: ${formatDisplayDate(record.returnDate)}`);
+  }
+
+  lines.push('');
+
+  if (summary.remainingBalance > 0) {
+    lines.push(
+      'कृपया शेष बकाया राशि का समय पर भुगतान करने का कष्ट करें। पूरा खाता विवरण (PDF) साथ में भेजा जा रहा है।'
+    );
+  } else {
+    lines.push(
+      'आपका उधार खाता पूर्ण रूप से चुकता (Settled) हो चुका है। पूरा खाता विवरण (PDF) आपके रिकॉर्ड के लिए भेजा जा रहा है।'
+    );
+  }
+
+  lines.push('', 'धन्यवाद,', company);
+  return lines.join('\n');
+}
+
+/**
+ * Generates an automatic Hindi reminder specifically for a Byaaj account.
+ * Completely separate from Normal Udhaar messages.
+ */
+export function generateByaajHindiMessage(
+  record: ByaajRecord,
+  settings: UserSettings | null
+): string {
+  const summary = computeByaajSummary(record);
+  const company = sanitize(settings?.companyName) || 'RIKZEN SAFE';
+  const name = sanitize(record.personName) || 'ग्राहक';
+
+  const lines: string[] = [
+    `नमस्ते ${name} जी,`,
+    '',
+    `${company} की तरफ से आपके ब्याज (Byaaj) खाते का विवरण:`,
+    '',
+    `• मूलधन (Principal): ${formatINR(summary.principal)}`,
+    `• तय ब्याज (${summary.totalDays} दिन): ${formatINR(summary.totalInterest)}`,
+    `• कुल तय राशि: ${formatINR(summary.agreedTotal)}`,
+    `• कुल भुगतान प्राप्त: ${formatINR(summary.totalReceived)}`,
+    `• शेष बकाया राशि: ${formatINR(summary.remainingBalance)}`,
+  ];
+
+  if (record.collectionDate) {
+    lines.push(`• तय वसूली तारीख: ${formatDisplayDate(record.collectionDate)}`);
+  }
+
+  lines.push('');
+
+  if (summary.remainingBalance > 0) {
+    lines.push(
+      'कृपया शेष बकाया राशि का समय पर भुगतान करने का कष्ट करें। पूरा ब्याज खाता विवरण (PDF) साथ में भेजा जा रहा है।'
+    );
+  } else {
+    lines.push(
+      'आपका ब्याज खाता पूर्ण रूप से चुकता (Settled) हो चुका है। पूरा ब्याज खाता विवरण (PDF) आपके रिकॉर्ड के लिए भेजा जा रहा है।'
+    );
+  }
+
+  lines.push('', 'धन्यवाद,', company);
+  return lines.join('\n');
+}
+
+/**
+ * Builds a clean wa.me link with normalized Indian mobile formatting when available.
+ */
+export function buildWhatsAppShareUrl(mobile: string | undefined, message: string): string {
+  const digits = (mobile || '').replace(/\D/g, '');
+  const encoded = encodeURIComponent(message);
+  if (!digits) {
+    return `https://wa.me/?text=${encoded}`;
+  }
+  const normalized = digits.length === 10 ? `91${digits}` : digits;
+  return `https://wa.me/${normalized}?text=${encoded}`;
 }
 
 function wrapLines(doc: jsPDF, text: string, maxWidth: number): string[] {
@@ -247,6 +361,35 @@ function tryAddImage(
   }
 }
 
+/**
+ * Draws either the saved company logo or a crisp geometric RIKZEN SAFE monogram emblem.
+ */
+function drawBrandMark(doc: jsPDF, companyLogo: string | undefined, x: number, y: number): number {
+  if (companyLogo && tryAddImage(doc, companyLogo, x, y, 22, 22)) {
+    doc.setDrawColor(...GOLD);
+    doc.setLineWidth(0.45);
+    doc.roundedRect(x, y, 22, 22, 2.2, 2.2, 'S');
+    return x + 27;
+  }
+
+  // Fallback RIKZEN SAFE monogram badge in Royal Navy & Gold
+  doc.setFillColor(...NAVY);
+  doc.setDrawColor(...GOLD);
+  doc.setLineWidth(0.5);
+  doc.roundedRect(x, y, 22, 22, 2.5, 2.5, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(...GOLD);
+  doc.text('RS', x + 11, y + 12.2, { align: 'center' });
+
+  doc.setFontSize(5.4);
+  doc.setTextColor(255, 255, 255);
+  doc.text('SAFE', x + 11, y + 17.5, { align: 'center' });
+
+  return x + 27;
+}
+
 function stampFooters(doc: jsPDF, companyName: string, generatedOn: string): void {
   const totalPages = doc.getNumberOfPages();
   for (let p = 1; p <= totalPages; p++) {
@@ -271,15 +414,21 @@ function stampFooters(doc: jsPDF, companyName: string, generatedOn: string): voi
   }
 }
 
+function finalizeBundle(doc: jsPDF, fileName: string): GeneratedPdfBundle {
+  const blob = doc.output('blob');
+  const file = new File([blob], fileName, { type: 'application/pdf' });
+  return { doc, fileName, blob, file };
+}
+
 /**
- * Generates a complete, multi-page UDHAAR ACCOUNT STATEMENT PDF for a single person.
- * Supports 100+ transactions cleanly across multiple pages with repeating table headers.
+ * Builds a complete multi-page RIKZEN SAFE — UDHAAR ACCOUNT STATEMENT PDF bundle
+ * used for direct download, live preview, and Web Share API sharing.
  */
-export function generatePersonUdhaarPdf(
+export function buildPersonUdhaarPdf(
   record: UdharReminder,
   settings: UserSettings | null,
   profile: UserProfile | null
-): void {
+): GeneratedPdfBundle {
   const summary = computeUdharSummary(record);
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
@@ -288,7 +437,7 @@ export function generatePersonUdhaarPdf(
     month: 'short',
     year: 'numeric',
   });
-  const companyName = sanitize(settings?.companyName) || 'RIKZEN SAFE WORLD';
+  const companyName = sanitize(settings?.companyName) || 'RIKZEN SAFE';
   const ownerName = sanitize(settings?.ownerName) || sanitize(profile?.fullName) || 'Account Owner';
   const contactNumber = sanitize(settings?.companyContact) || sanitize(profile?.mobile) || '-';
   const companyLogo = settings?.companyLogo;
@@ -304,7 +453,7 @@ export function generatePersonUdhaarPdf(
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
-    doc.text(`${companyName.toUpperCase()}  |  UDHAAR ACCOUNT STATEMENT`, MARGIN_X, 8.3);
+    doc.text(`${companyName.toUpperCase()} — UDHAAR ACCOUNT STATEMENT`, MARGIN_X, 8.3);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
@@ -321,7 +470,7 @@ export function generatePersonUdhaarPdf(
     doc.setFontSize(8.2);
     doc.setTextColor(255, 255, 255);
     doc.text('Date', MARGIN_X + 3, y + 5.3);
-    doc.text('Transaction', MARGIN_X + 33, y + 5.3);
+    doc.text('Transaction Type', MARGIN_X + 32, y + 5.3);
     doc.text('Amount', MARGIN_X + 95, y + 5.3, { align: 'right' });
     doc.text('Details', MARGIN_X + 101, y + 5.3);
 
@@ -348,53 +497,47 @@ export function generatePersonUdhaarPdf(
   doc.setFillColor(...GOLD);
   doc.rect(0, 38, PAGE_W, 1.4, 'F');
 
-  let headerTextX = MARGIN_X;
-  if (companyLogo && tryAddImage(doc, companyLogo, MARGIN_X, 7.5, 22, 22)) {
-    doc.setDrawColor(...GOLD);
-    doc.setLineWidth(0.4);
-    doc.roundedRect(MARGIN_X, 7.5, 22, 22, 2, 2, 'S');
-    headerTextX = MARGIN_X + 27;
-  }
+  const headerTextX = drawBrandMark(doc, companyLogo, MARGIN_X, 7.5);
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.text(companyName.toUpperCase(), headerTextX, 13.5);
 
-  doc.setFontSize(16.5);
-  doc.text('UDHAAR ACCOUNT STATEMENT', headerTextX, 22.5);
+  doc.setFontSize(14.5);
+  doc.text(`${companyName.toUpperCase()} — UDHAAR ACCOUNT STATEMENT`, headerTextX, 22);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.3);
+  doc.setFontSize(8.2);
   doc.setTextColor(219, 234, 254);
   doc.text(
     `Owner: ${ownerName}  |  Contact: ${contactNumber}  |  Report Date: ${generatedOn}`,
     headerTextX,
-    30.5
+    30.2
   );
 
   y = 45;
 
-  // Person & Record Details Box
+  // Customer & Account Information Box
   const hasAddress = Boolean(sanitize(record.address));
-  const boxHeight = hasAddress ? 34 : 28;
+  const boxHeight = hasAddress ? 36 : 30;
   doc.setFillColor(...SOFT_ROW);
   doc.setDrawColor(...BORDER);
   doc.setLineWidth(0.3);
   doc.roundedRect(MARGIN_X, y, CONTENT_W, boxHeight, 2, 2, 'FD');
 
   let infoX = MARGIN_X + 4.5;
-  if (record.photoDataUrl && tryAddImage(doc, record.photoDataUrl, MARGIN_X + 4, y + 4, 20, 20)) {
+  if (record.photoDataUrl && tryAddImage(doc, record.photoDataUrl, MARGIN_X + 4, y + 4.5, 21, 21)) {
     doc.setDrawColor(...BORDER);
     doc.setLineWidth(0.25);
-    doc.roundedRect(MARGIN_X + 4, y + 4, 20, 20, 2, 2, 'S');
-    infoX = MARGIN_X + 28;
+    doc.roundedRect(MARGIN_X + 4, y + 4.5, 21, 21, 2, 2, 'S');
+    infoX = MARGIN_X + 29;
   }
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
   doc.setTextColor(...ROYAL_BLUE);
-  doc.text('ACCOUNT HOLDER INFORMATION', infoX, y + 6);
+  doc.text('CUSTOMER ACCOUNT INFORMATION', infoX, y + 6);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12);
@@ -406,37 +549,42 @@ export function generatePersonUdhaarPdf(
   doc.setTextColor(...SLATE);
   doc.text(`Mobile: ${sanitize(record.mobile) || '-'}`, infoX, y + 19);
   doc.text(
-    `Given Date: ${formatDisplayDate(record.dateGiven)}${
+    `Account Created: ${formatDisplayDate(record.dateGiven)}${
       record.returnDate ? `   |   Return Date: ${formatDisplayDate(record.returnDate)}` : ''
     }`,
     infoX,
-    y + 24.5
+    y + 24.8
   );
 
   if (hasAddress) {
-    const addrLine = wrapLines(doc, `Address: ${sanitize(record.address)}`, 108)[0];
-    doc.text(addrLine, infoX, y + 30);
+    const addrLine = wrapLines(doc, `Address: ${sanitize(record.address)}`, 104)[0];
+    doc.text(addrLine, infoX, y + 31);
   }
 
-  // Right-side Record ID & Status
+  // Right-side Account ID, Report Date & Status
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
+  doc.setFontSize(7.6);
   doc.setTextColor(...SLATE);
-  doc.text('RECORD ID', MARGIN_X + CONTENT_W - 4.5, y + 7, { align: 'right' });
+  doc.text('ACCOUNT ID', MARGIN_X + CONTENT_W - 4.5, y + 6.8, { align: 'right' });
 
   doc.setFont('courier', 'bold');
   doc.setFontSize(8.2);
   doc.setTextColor(...NAVY);
-  doc.text(record.id.slice(0, 18), MARGIN_X + CONTENT_W - 4.5, y + 12.5, { align: 'right' });
+  doc.text(record.id.slice(0, 18), MARGIN_X + CONTENT_W - 4.5, y + 12.2, { align: 'right' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.6);
+  doc.setTextColor(...SLATE);
+  doc.text(`Generated: ${generatedOn}`, MARGIN_X + CONTENT_W - 4.5, y + 18, { align: 'right' });
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   if (summary.isSettled) {
     doc.setTextColor(...EMERALD);
-    doc.text('STATUS: SETTLED', MARGIN_X + CONTENT_W - 4.5, y + 20.5, { align: 'right' });
+    doc.text('STATUS: SETTLED', MARGIN_X + CONTENT_W - 4.5, y + 24.5, { align: 'right' });
   } else {
     doc.setTextColor(...ROYAL_BLUE);
-    doc.text('STATUS: ACTIVE PENDING', MARGIN_X + CONTENT_W - 4.5, y + 20.5, { align: 'right' });
+    doc.text('STATUS: ACTIVE PENDING', MARGIN_X + CONTENT_W - 4.5, y + 24.5, { align: 'right' });
   }
 
   y += boxHeight + 6;
@@ -500,9 +648,9 @@ export function generatePersonUdhaarPdf(
 
   drawTableHeader();
 
-  // Columns: Date (30mm) | Transaction (38mm) | Amount (28mm right-aligned) | Details (86mm)
+  // Columns: Date (29mm) | Transaction Type (39mm) | Amount (29mm right-aligned) | Details (85mm)
   const colDateX = MARGIN_X + 3;
-  const colTypeX = MARGIN_X + 33;
+  const colTypeX = MARGIN_X + 32;
   const colAmtRightX = MARGIN_X + 95;
   const colDetailsX = MARGIN_X + 101;
   const detailsMaxW = CONTENT_W - 104;
@@ -537,7 +685,7 @@ export function generatePersonUdhaarPdf(
       doc.setDrawColor(...BORDER);
       doc.setLineWidth(0.2);
       doc.rect(MARGIN_X, y, CONTENT_W, rowH, 'S');
-      doc.line(MARGIN_X + 30, y, MARGIN_X + 30, y + rowH);
+      doc.line(MARGIN_X + 29, y, MARGIN_X + 29, y + rowH);
       doc.line(MARGIN_X + 68, y, MARGIN_X + 68, y + rowH);
       doc.line(MARGIN_X + 98, y, MARGIN_X + 98, y + rowH);
 
@@ -593,19 +741,19 @@ export function generatePersonUdhaarPdf(
     doc.text(val, MARGIN_X + CONTENT_W - 5, rowY, { align: 'right' });
   };
 
-  drawTotalRow('TOTAL GIVEN', formatPdfINR(summary.totalGiven), y + 7.5);
+  drawTotalRow('TOTAL MONEY GIVEN', formatPdfINR(summary.totalGiven), y + 7.5);
   doc.setDrawColor(...BORDER);
   doc.setLineWidth(0.2);
   doc.line(MARGIN_X + 4, y + 10.5, MARGIN_X + CONTENT_W - 4, y + 10.5);
 
-  drawTotalRow('TOTAL RECEIVED', formatPdfINR(summary.totalReceived), y + 15.8);
+  drawTotalRow('TOTAL MONEY RECEIVED', formatPdfINR(summary.totalReceived), y + 15.8);
   doc.line(MARGIN_X + 4, y + 18.8, MARGIN_X + CONTENT_W - 4, y + 18.8);
 
-  drawTotalRow('FINAL REMAINING BALANCE', formatPdfINR(summary.remainingBalance), y + 24.3, true);
+  drawTotalRow('FINAL OUTSTANDING BALANCE', formatPdfINR(summary.remainingBalance), y + 24.3, true);
 
   y += 33;
 
-  // Notes Section (if present)
+  // Notes & Remarks (if present)
   if (sanitize(record.notes)) {
     const noteLines = wrapLines(doc, record.notes, CONTENT_W - 8);
     const noteBoxH = Math.max(12, noteLines.length * 4.4 + 9);
@@ -619,7 +767,7 @@ export function generatePersonUdhaarPdf(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
     doc.setTextColor(...ROYAL_BLUE);
-    doc.text('ACCOUNT NOTES', MARGIN_X + 4, y + 5.5);
+    doc.text('NOTES & REMARKS', MARGIN_X + 4, y + 5.5);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.4);
@@ -670,7 +818,7 @@ export function generatePersonUdhaarPdf(
   doc.setFontSize(7.6);
   doc.setTextColor(...SLATE);
   doc.text(
-    'Both parties confirm the above Udhaar statement and remaining balance as of the report generation date.',
+    'Both parties confirm the above Udhaar statement and outstanding balance as of the report generation date.',
     MARGIN_X + 4.5,
     y + 10.5
   );
@@ -697,23 +845,32 @@ export function generatePersonUdhaarPdf(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.2);
   doc.setTextColor(...SLATE);
-  doc.text('Borrower Acknowledgment & Signature', MARGIN_X + CONTENT_W - 76, y + 29.3);
+  doc.text('Customer Acknowledgment & Signature', MARGIN_X + CONTENT_W - 76, y + 29.3);
 
   stampFooters(doc, companyName, generatedOn);
 
   const safePerson = record.personName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-  doc.save(`${safePerson || 'person'}_udhaar_statement.pdf`);
+  return finalizeBundle(doc, `${safePerson || 'customer'}_udhaar_statement.pdf`);
 }
 
-/**
- * Generates a completely separate multi-page BYAAJ ACCOUNT STATEMENT PDF.
- * Never mixed with Normal Udhaar reports.
- */
-export function generateByaajPdf(
-  record: ByaajRecord,
+export function generatePersonUdhaarPdf(
+  record: UdharReminder,
   settings: UserSettings | null,
   profile: UserProfile | null
 ): void {
+  const bundle = buildPersonUdhaarPdf(record, settings, profile);
+  bundle.doc.save(bundle.fileName);
+}
+
+/**
+ * Builds a completely separate multi-page BYAAJ ACCOUNT STATEMENT PDF bundle.
+ * Never mixed with Normal Udhaar reports.
+ */
+export function buildByaajPdf(
+  record: ByaajRecord,
+  settings: UserSettings | null,
+  profile: UserProfile | null
+): GeneratedPdfBundle {
   const summary = computeByaajSummary(record);
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
@@ -722,7 +879,7 @@ export function generateByaajPdf(
     month: 'short',
     year: 'numeric',
   });
-  const companyName = sanitize(settings?.companyName) || 'RIKZEN SAFE WORLD';
+  const companyName = sanitize(settings?.companyName) || 'RIKZEN SAFE';
   const ownerName = sanitize(settings?.ownerName) || sanitize(profile?.fullName) || 'Account Owner';
   const contactNumber = sanitize(settings?.companyContact) || sanitize(profile?.mobile) || '-';
   const companyLogo = settings?.companyLogo;
@@ -738,7 +895,7 @@ export function generateByaajPdf(
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8.5);
-    doc.text(`${companyName.toUpperCase()}  |  BYAAJ ACCOUNT STATEMENT`, MARGIN_X, 8.3);
+    doc.text(`${companyName.toUpperCase()} — BYAAJ ACCOUNT STATEMENT`, MARGIN_X, 8.3);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
@@ -754,7 +911,7 @@ export function generateByaajPdf(
     doc.setFontSize(8.2);
     doc.setTextColor(255, 255, 255);
     doc.text('Date', MARGIN_X + 3, y + 5.3);
-    doc.text('Entry', MARGIN_X + 34, y + 5.3);
+    doc.text('Transaction Type', MARGIN_X + 34, y + 5.3);
     doc.text('Amount Paid', MARGIN_X + 96, y + 5.3, { align: 'right' });
     doc.text('Details', MARGIN_X + 102, y + 5.3);
     y += 8;
@@ -778,29 +935,23 @@ export function generateByaajPdf(
   doc.setFillColor(...GOLD);
   doc.rect(0, 38, PAGE_W, 1.4, 'F');
 
-  let headerTextX = MARGIN_X;
-  if (companyLogo && tryAddImage(doc, companyLogo, MARGIN_X, 7.5, 22, 22)) {
-    doc.setDrawColor(...GOLD);
-    doc.setLineWidth(0.4);
-    doc.roundedRect(MARGIN_X, 7.5, 22, 22, 2, 2, 'S');
-    headerTextX = MARGIN_X + 27;
-  }
+  const headerTextX = drawBrandMark(doc, companyLogo, MARGIN_X, 7.5);
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.text(companyName.toUpperCase(), headerTextX, 13.5);
 
-  doc.setFontSize(16.5);
-  doc.text('BYAAJ ACCOUNT STATEMENT', headerTextX, 22.5);
+  doc.setFontSize(14.5);
+  doc.text(`${companyName.toUpperCase()} — BYAAJ ACCOUNT STATEMENT`, headerTextX, 22);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.3);
+  doc.setFontSize(8.2);
   doc.setTextColor(219, 234, 254);
   doc.text(
     `Owner: ${ownerName}  |  Contact: ${contactNumber}  |  Report Date: ${generatedOn}`,
     headerTextX,
-    30.5
+    30.2
   );
 
   y = 45;
@@ -809,7 +960,7 @@ export function generateByaajPdf(
   doc.setFillColor(...SOFT_ROW);
   doc.setDrawColor(...BORDER);
   doc.setLineWidth(0.3);
-  doc.roundedRect(MARGIN_X, y, CONTENT_W, 28, 2, 2, 'FD');
+  doc.roundedRect(MARGIN_X, y, CONTENT_W, 30, 2, 2, 'FD');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(7.5);
@@ -830,18 +981,23 @@ export function generateByaajPdf(
       record.collectionDate
     )}`,
     MARGIN_X + 4.5,
-    y + 24.5
+    y + 24.8
   );
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8);
+  doc.setFontSize(7.6);
   doc.setTextColor(...SLATE);
-  doc.text('RECORD ID', MARGIN_X + CONTENT_W - 4.5, y + 7, { align: 'right' });
+  doc.text('ACCOUNT ID', MARGIN_X + CONTENT_W - 4.5, y + 6.8, { align: 'right' });
 
   doc.setFont('courier', 'bold');
   doc.setFontSize(8.2);
   doc.setTextColor(...NAVY);
-  doc.text(record.id.slice(0, 18), MARGIN_X + CONTENT_W - 4.5, y + 12.5, { align: 'right' });
+  doc.text(record.id.slice(0, 18), MARGIN_X + CONTENT_W - 4.5, y + 12.2, { align: 'right' });
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.6);
+  doc.setTextColor(...SLATE);
+  doc.text(`Generated: ${generatedOn}`, MARGIN_X + CONTENT_W - 4.5, y + 18, { align: 'right' });
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
@@ -849,11 +1005,11 @@ export function generateByaajPdf(
   doc.text(
     summary.isSettled ? 'STATUS: SETTLED' : 'STATUS: ACTIVE BYAAJ',
     MARGIN_X + CONTENT_W - 4.5,
-    y + 20.5,
+    y + 24.5,
     { align: 'right' }
   );
 
-  y += 34;
+  y += 36;
 
   // Date-to-Date Interest Breakdown Table (2x4 grid)
   doc.setFillColor(...LIGHT_BLUE);
@@ -998,10 +1154,10 @@ export function generateByaajPdf(
   doc.setLineWidth(0.2);
   doc.line(MARGIN_X + 4, y + 10.5, MARGIN_X + CONTENT_W - 4, y + 10.5);
 
-  drawRow('TOTAL RECEIVED', formatPdfINR(summary.totalReceived), y + 15.8);
+  drawRow('TOTAL MONEY RECEIVED', formatPdfINR(summary.totalReceived), y + 15.8);
   doc.line(MARGIN_X + 4, y + 18.8, MARGIN_X + CONTENT_W - 4, y + 18.8);
 
-  drawRow('FINAL REMAINING BALANCE', formatPdfINR(summary.remainingBalance), y + 24.3, true);
+  drawRow('FINAL OUTSTANDING BALANCE', formatPdfINR(summary.remainingBalance), y + 24.3, true);
 
   y += 33;
 
@@ -1018,7 +1174,7 @@ export function generateByaajPdf(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
     doc.setTextColor(...ROYAL_BLUE);
-    doc.text('BYAAJ NOTES', MARGIN_X + 4, y + 5.5);
+    doc.text('BYAAJ NOTES & REMARKS', MARGIN_X + 4, y + 5.5);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.4);
@@ -1040,7 +1196,7 @@ export function generateByaajPdf(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.6);
   doc.text(
-    'Confirmed agreed Byaaj terms, partial payment history, and remaining balance as of report date.',
+    'Confirmed agreed Byaaj terms, partial payment history, and outstanding balance as of report date.',
     MARGIN_X + 4.5,
     y + 10.5
   );
@@ -1065,10 +1221,19 @@ export function generateByaajPdf(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.2);
   doc.setTextColor(...SLATE);
-  doc.text('Borrower Acknowledgment & Signature', MARGIN_X + CONTENT_W - 76, y + 29.3);
+  doc.text('Customer Acknowledgment & Signature', MARGIN_X + CONTENT_W - 76, y + 29.3);
 
   stampFooters(doc, companyName, generatedOn);
 
   const safePerson = record.personName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-  doc.save(`${safePerson || 'person'}_byaaj_statement.pdf`);
+  return finalizeBundle(doc, `${safePerson || 'customer'}_byaaj_statement.pdf`);
+}
+
+export function generateByaajPdf(
+  record: ByaajRecord,
+  settings: UserSettings | null,
+  profile: UserProfile | null
+): void {
+  const bundle = buildByaajPdf(record, settings, profile);
+  bundle.doc.save(bundle.fileName);
 }

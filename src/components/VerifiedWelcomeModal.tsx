@@ -18,7 +18,7 @@ export const VerifiedWelcomeModal: React.FC<VerifiedWelcomeModalProps> = ({ onCo
 
     const timer = window.setTimeout(() => {
       onComplete();
-    }, 2800);
+    }, 1600);
 
     return () => {
       window.clearTimeout(timer);
@@ -26,8 +26,8 @@ export const VerifiedWelcomeModal: React.FC<VerifiedWelcomeModalProps> = ({ onCo
   }, [profile?.fullName, settings?.voiceWelcomeEnabled, onComplete]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-white/95 backdrop-blur-md p-6 animate-fade-in">
-      <div className="w-full max-w-sm rounded-3xl bg-white border border-[#E5EAF1] shadow-2xl p-8 text-center space-y-6 animate-fade-up">
+    <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center bg-white/95 backdrop-blur-md p-6 animate-fade-in">
+      <div className="w-full max-w-sm rounded-3xl bg-white border border-[#E5EAF1] shadow-2xl p-8 text-center space-y-5 animate-fade-up">
         {/* User Photo with Verified Badge */}
         <div className="relative w-24 h-24 mx-auto rounded-2xl bg-[#F5F7FA] border-2 border-[#2563EB]/30 overflow-hidden shadow-lg flex items-center justify-center">
           {profile?.photoDataUrl ? (
@@ -69,6 +69,14 @@ export const VerifiedWelcomeModal: React.FC<VerifiedWelcomeModalProps> = ({ onCo
               : 'Aapki ID confirm ho gayi hai. Welcome to RIKZEN SAFE!'}
           </p>
         </div>
+
+        <button
+          type="button"
+          onClick={onComplete}
+          className="w-full min-h-[42px] rounded-xl bg-[#2563EB] text-xs font-semibold text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer"
+        >
+          Continue
+        </button>
       </div>
     </div>
   );

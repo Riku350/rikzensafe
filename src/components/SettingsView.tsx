@@ -744,10 +744,10 @@ export const SettingsView: React.FC = () => {
 
       {/* Edit About Modal */}
       {showEditAboutModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
           <form
             onSubmit={handleSaveAboutInfo}
-            className="w-full max-w-md rounded-3xl bg-white border border-[#E5EAF1] shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            className="w-full max-w-md my-auto rounded-2xl bg-white border border-[#E5EAF1] shadow-xl p-6 space-y-4 max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain"
           >
             <div className="flex items-center justify-between border-b border-[#E5EAF1] pb-3">
               <h3 className="font-display text-lg font-bold text-[#172033]">Edit App Information</h3>

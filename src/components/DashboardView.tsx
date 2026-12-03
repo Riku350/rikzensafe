@@ -1,10 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import {
   CreditCard,
   Globe,
   HandCoins,
   Percent,
-  QrCode,
   User,
   ArrowRight,
   AlertCircle,
@@ -16,7 +15,6 @@ import {
   formatINR,
   getDaysUntilReturn,
 } from '../lib/udharPdf';
-import { QrScannerModal } from './QrScannerModal';
 import type { NavTab } from '../types';
 
 interface DashboardViewProps {
@@ -25,8 +23,6 @@ interface DashboardViewProps {
 
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const { profile, projects, udharReminders, byaajRecords } = useSafe();
-  const [showInstantScanner, setShowInstantScanner] = useState(false);
-
   const firstName = profile?.fullName.split(' ')[0] || 'Member';
 
   const metrics = useMemo(() => {
@@ -68,14 +64,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
   return (
     <div className="space-y-6 pb-8 min-w-0">
-      {/* Clean Welcome Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white rounded-2xl border border-[#E5EAF1] p-5 sm:p-6">
+      {/* Clean Balanced Welcome Header (No Dashboard QR Scan Button) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white rounded-2xl border border-[#E5EAF1] p-5 sm:p-6">
         <div className="flex items-center gap-4 min-w-0">
           <div className="h-14 w-14 rounded-2xl bg-[#EFF6FF] border border-[#2563EB]/25 overflow-hidden flex items-center justify-center shrink-0">
             {profile?.photoDataUrl ? (
               <img
                 src={profile.photoDataUrl}
                 alt={profile.fullName}
+                loading="lazy"
+                decoding="async"
                 className="h-full w-full object-cover"
               />
             ) : (
@@ -84,32 +82,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           </div>
           <div className="min-w-0">
             <p className="text-xs font-mono font-semibold text-[#2563EB] truncate">
-              {profile?.rikzenId} · Active Safe
+              {profile?.rikzenId} · Verified Account
             </p>
             <h1 className="font-display text-xl sm:text-2xl font-bold text-[#172033] mt-0.5 truncate">
               Welcome back, {firstName}
             </h1>
             <p className="text-xs sm:text-sm text-[#64748B]">
-              Manage your Udhaar ledger, Byaaj accounts, websites, and Digital ID in one place.
+              Manage your Udhaar ledger, Byaaj accounts, saved websites, and Digital ID in one place.
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowInstantScanner(true)}
-            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-xs sm:text-sm font-semibold text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer shadow-sm"
-          >
-            <QrCode className="h-4 w-4" />
-            <span>Instant QR Scanner</span>
-          </button>
+        <div className="flex items-center shrink-0">
           <button
             type="button"
             onClick={() => onNavigate('id')}
-            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-[#E5EAF1] bg-white px-4 text-xs sm:text-sm font-semibold text-[#172033] hover:bg-[#F8FAFC] transition-colors cursor-pointer"
+            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-4 text-xs sm:text-sm font-semibold text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer whitespace-nowrap shadow-xs"
           >
-            <CreditCard className="h-4 w-4 text-[#2563EB]" />
+            <CreditCard className="h-4 w-4" />
             <span>My Digital ID</span>
           </button>
         </div>
@@ -128,7 +118,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           <button
             type="button"
             onClick={() => onNavigate('udhar')}
-            className="text-xs font-semibold text-[#2563EB] hover:underline cursor-pointer"
+            className="text-xs font-semibold text-[#2563EB] hover:underline cursor-pointer whitespace-nowrap"
           >
             Review Ledger →
           </button>
@@ -204,7 +194,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               Udhaar &amp; Byaaj Ledger
             </h2>
             <p className="text-xs text-[#64748B] leading-relaxed">
-              Separate Normal Udhaar and Byaaj accounts with full transaction tables and multi-page PDF reports.
+              Manage person-wise Udhaar and Byaaj accounts with multi-page PDF statements and Hindi WhatsApp reminders.
             </p>
           </div>
           <button
@@ -245,10 +235,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               <CreditCard className="h-5 w-5" />
             </div>
             <h2 className="font-display text-base font-bold text-[#172033]">
-              Digital ID &amp; QR Scanner
+              My Digital ID Card
             </h2>
             <p className="text-xs text-[#64748B] leading-relaxed">
-              Download your official RIKZEN Digital ID Card or scan multiple IDs continuously with zero refresh.
+              View, flip, download, and print your official RIKZEN Digital ID Card with revocable QR security.
             </p>
           </div>
           <button
@@ -261,10 +251,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           </button>
         </div>
       </div>
-
-      {showInstantScanner && (
-        <QrScannerModal mode="verify" onClose={() => setShowInstantScanner(false)} />
-      )}
     </div>
   );
 };

@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -18,6 +19,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -95,7 +97,7 @@ import type {
 } from '../types';
 
 export interface QrVerificationResult {
-  status: 'verified' | 'revoked' | 'website_qr' | 'other_account' | 'invalid';
+  status: 'verified' | 'revoked' | 'website_qr' | 'other_account' | 'network_error' | 'invalid';
   rikzenId?: string;
   fullName?: string;
   photoDataUrl?: string;
@@ -539,20 +541,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
           )
         );
 
-        unsubs.push(
-          onSnapshot(
-            query(collection(db, 'project_accounts'), where('userId', '==', u.uid)),
-            (snap) => {
-              const items = snap.docs.map((d) => ({
-                id: d.id,
-                ...(d.data() as Omit<ProjectAccount, 'id'>),
-              }));
-              items.sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
-              setProjectAccounts(items);
-            },
-            (err) => console.error('Project accounts listener error:', err)
-          )
-        );
+        // Legacy project_accounts collection is no longer used by UI; skip eager snapshot listener to save reads.
 
         unsubs.push(
           onSnapshot(
@@ -601,7 +590,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         unsubs.push(
           onSnapshot(
-            query(collection(db, 'security_events'), where('userId', '==', u.uid)),
+            query(collection(db, 'security_events'), where('userId', '==', u.uid), limit(25)),
             (snap) => {
               const items = snap.docs.map((d) => ({
                 id: d.id,
@@ -654,140 +643,170 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     []
   );
 
+  const pendingQrChecksRef = useRef<Map<string, Promise<QrVerificationResult>>>(new Map());
+
   const verifyScannedQrIdentity = useCallback(
     async (rawText: string): Promise<QrVerificationResult> => {
-      const classified = classifyRawQrCode(rawText);
+      const normalizedKey = rawText.trim();
+      const inFlight = pendingQrChecksRef.current.get(normalizedKey);
+      if (inFlight) return inFlight;
 
-      if (classified.kind === 'website_qr') {
-        return {
-          status: 'website_qr',
-          canUnlock: false,
-          message:
-            'This is the RIKZEN SAFE website QR code. Please scan the front Digital ID unlock QR instead.',
-        };
-      }
+      const task = (async (): Promise<QrVerificationResult> => {
+        const classified = classifyRawQrCode(normalizedKey);
 
-      if (classified.kind === 'invalid') {
-        return {
-          status: 'invalid',
-          canUnlock: false,
-          message: classified.reason,
-        };
-      }
-
-      const scanned = classified.parsed;
-      const uid = auth.currentUser?.uid;
-
-      // Version 2 cryptographic verification against Firestore qr_credentials
-      if (scanned.v === 2 && scanned.qrSecretToken) {
-        try {
-          const lookupId = await computeQrLookupId(scanned.rikzenId, scanned.qrSecretToken);
-          const qrSnap = await getDoc(doc(db, 'qr_credentials', lookupId));
-
-          if (qrSnap.exists()) {
-            const qrRecord = qrSnap.data() as QrCredentialRecord;
-            if (qrRecord.status === 'revoked') {
-              return {
-                status: 'revoked',
-                rikzenId: qrRecord.rikzenId,
-                qrVersion: qrRecord.qrVersion,
-                issuedAt: qrRecord.issuedAt,
-                canUnlock: false,
-                message: 'This Digital ID card has been revoked. Please scan the latest active card.',
-              };
-            }
-
-            if (
-              qrRecord.status === 'active' &&
-              uid &&
-              qrRecord.userId === uid &&
-              profile &&
-              qrRecord.rikzenId === profile.rikzenId
-            ) {
-              // Ensure account isn't locked or superseded by a newer rotated version
-              if (profile.accountStatus === 'locked') {
-                return {
-                  status: 'revoked',
-                  rikzenId: profile.rikzenId,
-                  canUnlock: false,
-                  message: 'This account is currently locked.',
-                };
-              }
-              if (profile.qrLookupId && profile.qrLookupId !== lookupId) {
-                return {
-                  status: 'revoked',
-                  rikzenId: profile.rikzenId,
-                  qrVersion: qrRecord.qrVersion,
-                  canUnlock: false,
-                  message: 'An older card version was scanned. Please use your latest Digital ID Card.',
-                };
-              }
-              return {
-                status: 'verified',
-                rikzenId: profile.rikzenId,
-                fullName: profile.fullName,
-                photoDataUrl: profile.photoDataUrl,
-                qrVersion: qrRecord.qrVersion,
-                issuedAt: qrRecord.issuedAt || profile.issuedAt,
-                canUnlock: true,
-                message: `${profile.fullName.split(' ')[0]}, aapki ID confirm ho gayi hai. Welcome to RIKZEN SAFE!`,
-              };
-            }
-          }
-        } catch {
-          // Permission denied or missing lookup doc means credential belongs to another account or was revoked
+        if (classified.kind === 'website_qr') {
+          return {
+            status: 'website_qr',
+            canUnlock: false,
+            message:
+              'This is the RIKZEN SAFE website QR code. Please scan the front Digital ID unlock QR instead.',
+          };
         }
 
-        // Check if this matches current user's RIKZEN ID but failed cryptographic/active lookup => revoked or invalid token
-        if (profile && scanned.rikzenId === profile.rikzenId) {
+        if (classified.kind === 'invalid') {
           return {
-            status: 'revoked',
+            status: 'invalid',
+            canUnlock: false,
+            message: classified.reason,
+          };
+        }
+
+        const scanned = classified.parsed;
+        const uid = auth.currentUser?.uid;
+
+        // Version 2 cryptographic verification against Firestore qr_credentials
+        if (scanned.v === 2 && scanned.qrSecretToken) {
+          try {
+            const lookupId = await computeQrLookupId(scanned.rikzenId, scanned.qrSecretToken);
+            const qrSnap = await getDoc(doc(db, 'qr_credentials', lookupId));
+
+            if (qrSnap.exists()) {
+              const qrRecord = qrSnap.data() as QrCredentialRecord;
+              if (qrRecord.status === 'revoked') {
+                return {
+                  status: 'revoked',
+                  rikzenId: qrRecord.rikzenId,
+                  qrVersion: qrRecord.qrVersion,
+                  issuedAt: qrRecord.issuedAt,
+                  canUnlock: false,
+                  message:
+                    'This Digital ID card has been revoked. Please scan the latest active card.',
+                };
+              }
+
+              if (
+                qrRecord.status === 'active' &&
+                uid &&
+                qrRecord.userId === uid &&
+                profile &&
+                qrRecord.rikzenId === profile.rikzenId
+              ) {
+                if (profile.accountStatus === 'locked') {
+                  return {
+                    status: 'revoked',
+                    rikzenId: profile.rikzenId,
+                    canUnlock: false,
+                    message: 'This account is currently locked.',
+                  };
+                }
+                if (profile.qrLookupId && profile.qrLookupId !== lookupId) {
+                  return {
+                    status: 'revoked',
+                    rikzenId: profile.rikzenId,
+                    qrVersion: qrRecord.qrVersion,
+                    canUnlock: false,
+                    message:
+                      'An older card version was scanned. Please use your latest Digital ID Card.',
+                  };
+                }
+                return {
+                  status: 'verified',
+                  rikzenId: profile.rikzenId,
+                  fullName: profile.fullName,
+                  photoDataUrl: profile.photoDataUrl,
+                  qrVersion: qrRecord.qrVersion,
+                  issuedAt: qrRecord.issuedAt || profile.issuedAt,
+                  canUnlock: true,
+                  message: `${profile.fullName.split(' ')[0]}, aapki ID confirm ho gayi hai. Welcome to RIKZEN SAFE!`,
+                };
+              }
+            }
+          } catch (err) {
+            const errCode = (err as { code?: string })?.code || '';
+            const errMsg = err instanceof Error ? err.message.toLowerCase() : '';
+            if (
+              !navigator.onLine ||
+              errCode === 'unavailable' ||
+              errMsg.includes('offline') ||
+              errMsg.includes('network')
+            ) {
+              return {
+                status: 'network_error',
+                rikzenId: scanned.rikzenId,
+                canUnlock: false,
+                message: 'Network error while verifying ID with Firebase. Check internet connection and retry.',
+              };
+            }
+            // Permission denied or missing lookup doc means credential belongs to another account or was revoked
+          }
+
+          if (profile && scanned.rikzenId === profile.rikzenId) {
+            return {
+              status: 'revoked',
+              rikzenId: scanned.rikzenId,
+              qrVersion: scanned.qrVersion,
+              issuedAt: scanned.issuedAt,
+              canUnlock: false,
+              message:
+                'Credential is revoked or invalid for this account. Please scan your active ID card.',
+            };
+          }
+
+          return {
+            status: 'other_account',
             rikzenId: scanned.rikzenId,
             qrVersion: scanned.qrVersion,
             issuedAt: scanned.issuedAt,
             canUnlock: false,
-            message: 'Credential is revoked or invalid for this account. Please scan your active ID card.',
+            message:
+              'Valid RIKZEN SAFE Digital ID detected, registered to a different account (cannot unlock this safe).',
           };
         }
 
-        // Valid v2 RIKZEN ID structure belonging to a different registered user (zero cross-user PII exposure)
+        // Legacy Version 1 structured card (only accepted if account has not rotated to v2 qrLookupId)
+        if (
+          scanned.v === 1 &&
+          profile &&
+          !profile.qrLookupId &&
+          profile.rikzenId === scanned.rikzenId &&
+          scanned.uidHint === profile.userId.slice(0, 8)
+        ) {
+          return {
+            status: 'verified',
+            rikzenId: profile.rikzenId,
+            fullName: profile.fullName,
+            photoDataUrl: profile.photoDataUrl,
+            qrVersion: 1,
+            issuedAt: profile.issuedAt,
+            canUnlock: true,
+            message: `${profile.fullName.split(' ')[0]}, aapki ID confirm ho gayi hai. Welcome to RIKZEN SAFE!`,
+          };
+        }
+
         return {
-          status: 'other_account',
+          status: 'invalid',
           rikzenId: scanned.rikzenId,
-          qrVersion: scanned.qrVersion,
-          issuedAt: scanned.issuedAt,
           canUnlock: false,
-          message:
-            'Valid RIKZEN SAFE Digital ID detected, registered to a different account (cannot unlock this safe).',
+          message: 'Unrecognized or unauthorized Digital ID credential.',
         };
-      }
+      })();
 
-      // Legacy Version 1 structured card (only accepted if account has not rotated to v2 qrLookupId)
-      if (
-        scanned.v === 1 &&
-        profile &&
-        !profile.qrLookupId &&
-        profile.rikzenId === scanned.rikzenId &&
-        scanned.uidHint === profile.userId.slice(0, 8)
-      ) {
-        return {
-          status: 'verified',
-          rikzenId: profile.rikzenId,
-          fullName: profile.fullName,
-          photoDataUrl: profile.photoDataUrl,
-          qrVersion: 1,
-          issuedAt: profile.issuedAt,
-          canUnlock: true,
-          message: `${profile.fullName.split(' ')[0]}, aapki ID confirm ho gayi hai. Welcome to RIKZEN SAFE!`,
-        };
+      pendingQrChecksRef.current.set(normalizedKey, task);
+      try {
+        return await task;
+      } finally {
+        pendingQrChecksRef.current.delete(normalizedKey);
       }
-
-      return {
-        status: 'invalid',
-        rikzenId: scanned.rikzenId,
-        canUnlock: false,
-        message: 'Unrecognized or unauthorized Digital ID credential.',
-      };
     },
     [profile]
   );
@@ -827,7 +846,8 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       setIsLocked(false);
       sessionStorage.setItem('rikzen_last_active', String(Date.now()));
-      await logSecurityEvent('app_unlocked', `Unlocked via Digital ID QR (v${scanned.qrVersion || 1})`);
+      // Log security audit event in background so unlock responds immediately after verification
+      void logSecurityEvent('app_unlocked', `Unlocked via Digital ID QR (v${scanned.qrVersion || 1})`);
       return { ok: true };
     },
     [verifyScannedQrIdentity, logSecurityEvent]

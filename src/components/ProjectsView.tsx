@@ -375,6 +375,8 @@ export const ProjectsView: React.FC = () => {
                           <img
                             src={project.logoImage || project.image}
                             alt={project.projectName}
+                            loading="lazy"
+                            decoding="async"
                             className="h-full w-full object-cover"
                           />
                         ) : (
@@ -538,9 +540,9 @@ export const ProjectsView: React.FC = () => {
       {/* SIMPLE ADD / EDIT WEBSITE MODAL                                      */}
       {/* ==================================================================== */}
       {showFormModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-xl rounded-2xl bg-white border border-[#E5EAF1] shadow-2xl max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5EAF1]">
+        <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-slate-900/50 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4">
+          <div className="w-full max-w-xl my-auto rounded-2xl bg-white border border-[#E5EAF1] shadow-xl max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5EAF1] shrink-0">
               <div>
                 <h2 className="font-display text-base font-bold text-[#172033]">
                   {editingProject ? 'Edit Website' : 'Add Website'}
@@ -558,7 +560,10 @@ export const ProjectsView: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSaveWebsite} className="p-6 space-y-5">
+            <form
+              onSubmit={handleSaveWebsite}
+              className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 space-y-5"
+            >
               {/* 1. App / Website Name */}
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-[#172033]">

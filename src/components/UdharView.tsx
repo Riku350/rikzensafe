@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   Search,
@@ -22,6 +22,9 @@ import {
   Clock,
   Percent,
   Wallet,
+  Copy,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { useSafe } from '../context/SafeContext';
 import {
@@ -29,16 +32,20 @@ import {
   computeUdharSummary,
   formatDisplayDate,
   formatINR,
+  generateByaajHindiMessage,
   generateByaajPdf,
   generatePersonUdhaarPdf,
+  generateUdhaarHindiMessage,
   getDaysUntilReturn,
 } from '../lib/udharPdf';
 import { compressImageToDataUrl } from '../lib/imageUtils';
 import { CompanyBrandingModal } from './projects/CompanyBrandingModal';
+import { UdharShareModal, type ShareModalTarget } from './UdharShareModal';
 import type { ByaajRecord, UdharReminder } from '../types';
 
 type LedgerSection = 'normal' | 'byaaj';
 type FilterMode = 'all' | 'pending' | 'settled';
+const HISTORY_PAGE_SIZE = 20;
 
 function todayIso(): string {
   return new Date().toISOString().split('T')[0];
@@ -91,10 +98,21 @@ export const UdharView: React.FC = () => {
   const [byaajPaymentTarget, setByaajPaymentTarget] = useState<ByaajRecord | null>(null);
   const [deletingByaaj, setDeletingByaaj] = useState<ByaajRecord | null>(null);
 
-  // Printable statement target
+  // Printable statement & PDF/Hindi Share modal target
   const [printTarget, setPrintTarget] = useState<
     { kind: 'udhaar'; record: UdharReminder } | { kind: 'byaaj'; record: ByaajRecord } | null
   >(null);
+  const [shareTarget, setShareTarget] = useState<ShareModalTarget | null>(null);
+  const [udhaarTxPage, setUdhaarTxPage] = useState(1);
+  const [byaajPayPage, setByaajPayPage] = useState(1);
+
+  useEffect(() => {
+    setUdhaarTxPage(1);
+  }, [viewingUdhaarId]);
+
+  useEffect(() => {
+    setByaajPayPage(1);
+  }, [viewingByaajId]);
 
   // Normal Udhaar Form State
   const photoInputRef = useRef<HTMLInputElement>(null);
@@ -532,11 +550,18 @@ export const UdharView: React.FC = () => {
     }
   };
 
-  const buildWhatsAppLink = (mobile: string, text: string): string | null => {
-    const digits = mobile.replace(/\D/g, '');
-    if (!digits) return null;
-    const normalized = digits.length === 10 ? `91${digits}` : digits;
-    return `https://wa.me/${normalized}?text=${encodeURIComponent(text)}`;
+  const handleCopyHindiReminder = async (target: ShareModalTarget) => {
+    const msg =
+      target.kind === 'udhaar'
+        ? generateUdhaarHindiMessage(target.record, settings)
+        : generateByaajHindiMessage(target.record, settings);
+    try {
+      await navigator.clipboard.writeText(msg);
+      pushToast('success', `Copied Hindi reminder for ${target.record.personName}.`);
+    } catch {
+      setShareTarget(target);
+      pushToast('info', 'Opened message preview so you can copy or share directly.');
+    }
   };
 
   return (
@@ -776,6 +801,8 @@ export const UdharView: React.FC = () => {
                               <img
                                 src={record.photoDataUrl}
                                 alt={record.personName}
+                                loading="lazy"
+                                decoding="async"
                                 className="h-full w-full object-cover"
                               />
                             ) : (
@@ -788,7 +815,7 @@ export const UdharView: React.FC = () => {
                             <h3 className="font-display text-base font-bold text-[#172033] truncate">
                               {record.personName}
                             </h3>
-                            <p className="text-xs text-[#64748B] truncate">
+                            <p className="text-xs text-[#64748B] truncate font-mono-num">
                               {record.mobile || 'No mobile'} · {summary.transactions.length}{' '}
                               {summary.transactions.length === 1 ? 'entry' : 'entries'}
                             </p>
@@ -830,10 +857,10 @@ export const UdharView: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Dates & Due Info */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748B]">
-                        <span>Given: {formatDisplayDate(record.dateGiven)}</span>
-                        {record.returnDate && (
+                      {/* Dates, Last Transaction & Due Info */}
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[#64748B]">
+                        <span>Last Tx: {formatDisplayDate(summary.lastTransactionDate)}</span>
+                        {record.returnDate ? (
                           <span
                             className={
                               daysLeft !== null && daysLeft <= 5
@@ -852,46 +879,70 @@ export const UdharView: React.FC = () => {
                                 : ` (${daysLeft}d left)`
                               : ''}
                           </span>
+                        ) : (
+                          <span>Given: {formatDisplayDate(record.dateGiven)}</span>
                         )}
                       </div>
 
-                      {/* Action Buttons */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => openTxModal(record, 'received')}
-                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-2.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer"
-                        >
-                          <ArrowDownLeft className="h-3.5 w-3.5" />
-                          <span>Add Payment</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setViewingUdhaarId(record.id)}
-                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-2.5 text-xs font-semibold text-[#172033] hover:bg-[#F8FAFC] cursor-pointer"
-                        >
-                          <Eye className="h-3.5 w-3.5 text-[#2563EB]" />
-                          <span>View Details</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            generatePersonUdhaarPdf(record, settings, profile);
-                            pushToast('success', `Downloaded Udhaar PDF for ${record.personName}.`);
-                          }}
-                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-2.5 text-xs font-semibold text-[#172033] hover:bg-[#F8FAFC] cursor-pointer"
-                        >
-                          <Download className="h-3.5 w-3.5 text-[#2563EB]" />
-                          <span>Download PDF</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEditUdhaar(record)}
-                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-2.5 text-xs font-semibold text-[#64748B] hover:text-[#172033] hover:bg-[#F8FAFC] cursor-pointer"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                          <span>Edit</span>
-                        </button>
+                      {/* Action Buttons: Prominent Download PDF + Share on WhatsApp + Quick Actions */}
+                      <div className="space-y-2 pt-1">
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openTxModal(record, 'received')}
+                            className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-2.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer"
+                          >
+                            <ArrowDownLeft className="h-3.5 w-3.5" />
+                            <span>Add Payment</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShareTarget({ kind: 'udhaar', record })}
+                            className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#16A34A] px-2.5 text-xs font-semibold text-white hover:bg-[#15803D] transition-colors cursor-pointer"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            <span>Share on WhatsApp</span>
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setViewingUdhaarId(record.id)}
+                            className="min-h-[36px] inline-flex items-center justify-center gap-1 rounded-xl border border-[#E5EAF1] bg-white px-2 text-xs font-semibold text-[#172033] hover:bg-[#F8FAFC] cursor-pointer"
+                          >
+                            <Eye className="h-3.5 w-3.5 text-[#2563EB]" />
+                            <span>View Details</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              generatePersonUdhaarPdf(record, settings, profile);
+                              pushToast('success', `Downloaded Udhaar PDF for ${record.personName}.`);
+                            }}
+                            className="min-h-[36px] inline-flex items-center justify-center gap-1 rounded-xl border border-[#2563EB]/30 bg-[#EFF6FF]/60 px-2 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer"
+                          >
+                            <Download className="h-3.5 w-3.5 text-[#2563EB]" />
+                            <span>Download PDF</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyHindiReminder({ kind: 'udhaar', record })}
+                            className="min-h-[36px] inline-flex items-center justify-center gap-1 rounded-xl border border-[#E5EAF1] bg-white px-2 text-xs font-semibold text-[#172033] hover:bg-[#F8FAFC] cursor-pointer"
+                            title="Copy Hindi payment reminder"
+                          >
+                            <Copy className="h-3.5 w-3.5 text-[#2563EB]" />
+                            <span>Copy Hindi</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditUdhaar(record)}
+                            className="min-h-[36px] inline-flex items-center justify-center gap-1 rounded-xl border border-[#E5EAF1] bg-white px-2 text-xs font-semibold text-[#64748B] hover:text-[#172033] hover:bg-[#F8FAFC] cursor-pointer"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                            <span>Edit</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -1054,47 +1105,68 @@ export const UdharView: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748B]">
-                        <span>Given: {formatDisplayDate(record.dateGiven)}</span>
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-[#64748B]">
+                        <span>Last Activity: {formatDisplayDate(s.lastPaymentDate)}</span>
                         <span>Collect: {formatDisplayDate(record.collectionDate)}</span>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => openByaajPaymentModal(record)}
-                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-2.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] cursor-pointer"
-                        >
-                          <ArrowDownLeft className="h-3.5 w-3.5" />
-                          <span>Add Payment</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setViewingByaajId(record.id)}
-                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-2.5 text-xs font-semibold text-[#172033] hover:bg-[#F8FAFC] cursor-pointer"
-                        >
-                          <Eye className="h-3.5 w-3.5 text-[#2563EB]" />
-                          <span>View Details</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            generateByaajPdf(record, settings, profile);
-                            pushToast('success', `Downloaded Byaaj PDF for ${record.personName}.`);
-                          }}
-                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-2.5 text-xs font-semibold text-[#172033] hover:bg-[#F8FAFC] cursor-pointer"
-                        >
-                          <Download className="h-3.5 w-3.5 text-[#2563EB]" />
-                          <span>Byaaj PDF</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEditByaaj(record)}
-                          className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-2.5 text-xs font-semibold text-[#64748B] hover:text-[#172033] hover:bg-[#F8FAFC] cursor-pointer"
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                          <span>Edit</span>
-                        </button>
+                      <div className="space-y-2 pt-1">
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openByaajPaymentModal(record)}
+                            className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-2.5 text-xs font-semibold text-white hover:bg-[#1D4ED8] cursor-pointer"
+                          >
+                            <ArrowDownLeft className="h-3.5 w-3.5" />
+                            <span>Add Payment</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShareTarget({ kind: 'byaaj', record })}
+                            className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#16A34A] px-2.5 text-xs font-semibold text-white hover:bg-[#15803D] cursor-pointer"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            <span>Share on WhatsApp</span>
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setViewingByaajId(record.id)}
+                            className="min-h-[36px] inline-flex items-center justify-center gap-1 rounded-xl border border-[#E5EAF1] bg-white px-2 text-xs font-semibold text-[#172033] hover:bg-[#F8FAFC] cursor-pointer"
+                          >
+                            <Eye className="h-3.5 w-3.5 text-[#2563EB]" />
+                            <span>View Details</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              generateByaajPdf(record, settings, profile);
+                              pushToast('success', `Downloaded Byaaj PDF for ${record.personName}.`);
+                            }}
+                            className="min-h-[36px] inline-flex items-center justify-center gap-1 rounded-xl border border-[#2563EB]/30 bg-[#EFF6FF]/60 px-2 text-xs font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF] cursor-pointer"
+                          >
+                            <Download className="h-3.5 w-3.5 text-[#2563EB]" />
+                            <span>Byaaj PDF</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyHindiReminder({ kind: 'byaaj', record })}
+                            className="min-h-[36px] inline-flex items-center justify-center gap-1 rounded-xl border border-[#E5EAF1] bg-white px-2 text-xs font-semibold text-[#172033] hover:bg-[#F8FAFC] cursor-pointer"
+                          >
+                            <Copy className="h-3.5 w-3.5 text-[#2563EB]" />
+                            <span>Copy Hindi</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditByaaj(record)}
+                            className="min-h-[36px] inline-flex items-center justify-center gap-1 rounded-xl border border-[#E5EAF1] bg-white px-2 text-xs font-semibold text-[#64748B] hover:text-[#172033] hover:bg-[#F8FAFC] cursor-pointer"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                            <span>Edit</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -1108,9 +1180,9 @@ export const UdharView: React.FC = () => {
         {/* MODAL: ADD / EDIT NORMAL UDHAAR                                      */}
         {/* ==================================================================== */}
         {showUdhaarForm && (
-          <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="w-full max-w-xl rounded-2xl bg-white border border-[#E5EAF1] shadow-2xl max-h-[92vh] overflow-y-auto">
-              <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5EAF1]">
+          <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-slate-900/50 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4">
+            <div className="my-auto w-full max-w-xl max-h-[calc(100dvh-2rem)] rounded-2xl bg-white border border-[#E5EAF1] shadow-2xl flex flex-col overflow-hidden">
+              <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-[#E5EAF1]">
                 <h2 className="font-display text-base font-bold text-[#172033]">
                   {editingUdhaar ? 'Edit Normal Udhaar Account' : 'Add Normal Udhaar'}
                 </h2>
@@ -1123,7 +1195,7 @@ export const UdharView: React.FC = () => {
                 </button>
               </div>
 
-              <form onSubmit={handleSaveUdhaar} className="p-6 space-y-4">
+              <form onSubmit={handleSaveUdhaar} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 space-y-4">
                 {/* Optional Person Photo */}
                 <div className="flex items-center gap-4">
                   <div className="h-14 w-14 rounded-xl bg-[#F8FAFC] border border-[#E5EAF1] overflow-hidden flex items-center justify-center shrink-0">
@@ -1317,9 +1389,9 @@ export const UdharView: React.FC = () => {
         {/* MODAL: RECORD NORMAL UDHAAR TRANSACTION (PAYMENT OR MORE GIVEN)      */}
         {/* ==================================================================== */}
         {txModalTarget && (
-          <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="w-full max-w-md rounded-2xl bg-white border border-[#E5EAF1] shadow-2xl overflow-hidden">
-              <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5EAF1]">
+          <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-slate-900/50 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4">
+            <div className="my-auto w-full max-w-md max-h-[calc(100dvh-2rem)] rounded-2xl bg-white border border-[#E5EAF1] shadow-2xl flex flex-col overflow-hidden">
+              <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-[#E5EAF1]">
                 <div>
                   <h2 className="font-display text-base font-bold text-[#172033]">
                     Record Transaction
@@ -1335,7 +1407,7 @@ export const UdharView: React.FC = () => {
                 </button>
               </div>
 
-              <form onSubmit={handleSaveTransaction} className="p-6 space-y-4">
+              <form onSubmit={handleSaveTransaction} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 space-y-4">
                 <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-1">
                   <button
                     type="button"
@@ -1425,26 +1497,26 @@ export const UdharView: React.FC = () => {
         {/* ==================================================================== */}
         {viewingUdhaar && (() => {
           const summary = computeUdharSummary(viewingUdhaar);
-          const waUrl = buildWhatsAppLink(
-            viewingUdhaar.mobile,
-            `Hello ${viewingUdhaar.personName}, here is your Udhaar account update: Total Given ${formatINR(
-              summary.totalGiven
-            )}, Total Received ${formatINR(summary.totalReceived)}, Remaining Balance ${formatINR(
-              summary.remainingBalance
-            )}.`
+          const totalTxPages = Math.max(1, Math.ceil(summary.transactions.length / HISTORY_PAGE_SIZE));
+          const safeTxPage = Math.min(udhaarTxPage, totalTxPages);
+          const paginatedTxs = summary.transactions.slice(
+            (safeTxPage - 1) * HISTORY_PAGE_SIZE,
+            safeTxPage * HISTORY_PAGE_SIZE
           );
 
           return (
-            <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-              <div className="w-full max-w-3xl rounded-2xl bg-white border border-[#E5EAF1] shadow-2xl max-h-[92vh] overflow-y-auto">
+            <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-slate-900/50 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4">
+              <div className="my-auto w-full max-w-3xl max-h-[calc(100dvh-2rem)] rounded-2xl bg-white border border-[#E5EAF1] shadow-2xl flex flex-col overflow-hidden">
                 {/* Modal Header */}
-                <div className="flex items-start justify-between gap-4 px-6 py-5 border-b border-[#E5EAF1]">
+                <div className="shrink-0 flex items-start justify-between gap-4 px-6 py-5 border-b border-[#E5EAF1]">
                   <div className="flex items-center gap-3.5 min-w-0">
                     <div className="h-14 w-14 rounded-2xl bg-[#EFF6FF] border border-[#E5EAF1] overflow-hidden flex items-center justify-center shrink-0">
                       {viewingUdhaar.photoDataUrl ? (
                         <img
                           src={viewingUdhaar.photoDataUrl}
                           alt={viewingUdhaar.personName}
+                          loading="lazy"
+                          decoding="async"
                           className="h-full w-full object-cover"
                         />
                       ) : (
@@ -1468,6 +1540,7 @@ export const UdharView: React.FC = () => {
                           <Calendar className="h-3.5 w-3.5 text-[#2563EB]" />
                           Given {formatDisplayDate(viewingUdhaar.dateGiven)}
                         </span>
+                        <span>Last Tx: {formatDisplayDate(summary.lastTransactionDate)}</span>
                         <span className="font-mono text-[11px]">ID: {viewingUdhaar.id.slice(0, 14)}</span>
                       </div>
                       {viewingUdhaar.address && (
@@ -1487,7 +1560,7 @@ export const UdharView: React.FC = () => {
                   </button>
                 </div>
 
-                <div className="p-6 space-y-6">
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 space-y-6">
                   {/* Large Summary Cards */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                     <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-4">
@@ -1544,24 +1617,21 @@ export const UdharView: React.FC = () => {
 
                     <button
                       type="button"
+                      onClick={() => setShareTarget({ kind: 'udhaar', record: viewingUdhaar })}
+                      className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#16A34A] px-3.5 text-xs font-semibold text-white hover:bg-[#15803D] cursor-pointer"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      <span>Share PDF on WhatsApp</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => handlePrintStatement({ kind: 'udhaar', record: viewingUdhaar })}
                       className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-3.5 text-xs font-semibold text-[#172033] hover:bg-[#F8FAFC] cursor-pointer"
                     >
                       <Printer className="h-4 w-4 text-[#2563EB]" />
-                      <span>Print PDF</span>
+                      <span>Print</span>
                     </button>
-
-                    {waUrl && (
-                      <a
-                        href={waUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
-                      >
-                        <MessageCircle className="h-4 w-4" />
-                        <span>WhatsApp</span>
-                      </a>
-                    )}
 
                     <button
                       type="button"
@@ -1582,24 +1652,51 @@ export const UdharView: React.FC = () => {
                     </button>
                   </div>
 
-                  {/* Complete Transaction History Table */}
+                  {/* Complete Transaction History Table (Paginated for performance) */}
                   <div className="space-y-2.5">
-                    <h3 className="font-display text-sm font-bold text-[#172033]">
-                      Complete Transaction History ({summary.transactions.length})
-                    </h3>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-sm font-bold text-[#172033]">
+                        Complete Transaction History ({summary.transactions.length})
+                      </h3>
+                      {totalTxPages > 1 && (
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="text-[#64748B] tabular-nums">
+                            Page {safeTxPage} of {totalTxPages}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={safeTxPage <= 1}
+                            onClick={() => setUdhaarTxPage((p) => Math.max(1, p - 1))}
+                            className="p-1.5 rounded-lg border border-[#E5EAF1] bg-white disabled:opacity-40 hover:bg-[#F8FAFC] cursor-pointer"
+                            aria-label="Previous transactions page"
+                          >
+                            <ChevronLeft className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={safeTxPage >= totalTxPages}
+                            onClick={() => setUdhaarTxPage((p) => Math.min(totalTxPages, p + 1))}
+                            className="p-1.5 rounded-lg border border-[#E5EAF1] bg-white disabled:opacity-40 hover:bg-[#F8FAFC] cursor-pointer"
+                            aria-label="Next transactions page"
+                          >
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                     <div className="overflow-x-auto rounded-xl border border-[#E5EAF1]">
                       <table className="w-full text-left border-collapse text-xs">
                         <thead>
                           <tr className="bg-[#F8FAFC] border-b border-[#E5EAF1] text-[#64748B]">
                             <th className="py-2.5 px-3 font-semibold">Date</th>
-                            <th className="py-2.5 px-3 font-semibold">Transaction</th>
+                            <th className="py-2.5 px-3 font-semibold">Transaction Type</th>
                             <th className="py-2.5 px-3 font-semibold text-right">Amount</th>
                             <th className="py-2.5 px-3 font-semibold">Details</th>
                             <th className="py-2.5 px-3 font-semibold text-right">Action</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#E5EAF1]">
-                          {summary.transactions.map((tx) => (
+                          {paginatedTxs.map((tx) => (
                             <tr key={tx.id} className="hover:bg-[#F8FAFC]/70">
                               <td className="py-2.5 px-3 whitespace-nowrap text-[#172033]">
                                 {formatDisplayDate(tx.date)}
@@ -1672,9 +1769,9 @@ export const UdharView: React.FC = () => {
         {/* MODAL: ADD / EDIT BYAAJ RECORD                                       */}
         {/* ==================================================================== */}
         {showByaajForm && (
-          <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="w-full max-w-xl rounded-2xl bg-white border border-[#E5EAF1] shadow-2xl max-h-[92vh] overflow-y-auto">
-              <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5EAF1]">
+          <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-slate-900/50 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4">
+            <div className="my-auto w-full max-w-xl max-h-[calc(100dvh-2rem)] rounded-2xl bg-white border border-[#E5EAF1] shadow-2xl flex flex-col overflow-hidden">
+              <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-[#E5EAF1]">
                 <h2 className="font-display text-base font-bold text-[#172033]">
                   {editingByaaj ? 'Edit Byaaj Record' : 'Add Byaaj Record (Date-to-Date)'}
                 </h2>
@@ -1687,7 +1784,7 @@ export const UdharView: React.FC = () => {
                 </button>
               </div>
 
-              <form onSubmit={handleSaveByaaj} className="p-6 space-y-4">
+              <form onSubmit={handleSaveByaaj} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <label className="text-xs font-semibold text-[#172033]">Person Name *</label>
@@ -1825,9 +1922,9 @@ export const UdharView: React.FC = () => {
         {/* MODAL: ADD BYAAJ PARTIAL PAYMENT                                     */}
         {/* ==================================================================== */}
         {byaajPaymentTarget && (
-          <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="w-full max-w-md rounded-2xl bg-white border border-[#E5EAF1] shadow-2xl overflow-hidden">
-              <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5EAF1]">
+          <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-slate-900/50 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4">
+            <div className="my-auto w-full max-w-md max-h-[calc(100dvh-2rem)] rounded-2xl bg-white border border-[#E5EAF1] shadow-2xl flex flex-col overflow-hidden">
+              <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-[#E5EAF1]">
                 <div>
                   <h2 className="font-display text-base font-bold text-[#172033]">
                     Add Byaaj Partial Payment
@@ -1843,7 +1940,7 @@ export const UdharView: React.FC = () => {
                 </button>
               </div>
 
-              <form onSubmit={handleSaveByaajPayment} className="p-6 space-y-4">
+              <form onSubmit={handleSaveByaajPayment} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 space-y-4">
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-[#172033]">Amount Received (₹) *</label>
                   <input
@@ -1903,10 +2000,17 @@ export const UdharView: React.FC = () => {
         {/* ==================================================================== */}
         {viewingByaaj && (() => {
           const s = computeByaajSummary(viewingByaaj);
+          const totalPayPages = Math.max(1, Math.ceil(s.payments.length / HISTORY_PAGE_SIZE));
+          const safePayPage = Math.min(byaajPayPage, totalPayPages);
+          const paginatedPayments = s.payments.slice(
+            (safePayPage - 1) * HISTORY_PAGE_SIZE,
+            safePayPage * HISTORY_PAGE_SIZE
+          );
+
           return (
-            <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-              <div className="w-full max-w-3xl rounded-2xl bg-white border border-[#E5EAF1] shadow-2xl max-h-[92vh] overflow-y-auto">
-                <div className="flex items-start justify-between gap-4 px-6 py-5 border-b border-[#E5EAF1]">
+            <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-slate-900/50 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-4">
+              <div className="my-auto w-full max-w-3xl max-h-[calc(100dvh-2rem)] rounded-2xl bg-white border border-[#E5EAF1] shadow-2xl flex flex-col overflow-hidden">
+                <div className="shrink-0 flex items-start justify-between gap-4 px-6 py-5 border-b border-[#E5EAF1]">
                   <div className="min-w-0">
                     <h2 className="font-display text-xl font-bold text-[#172033] truncate">
                       {viewingByaaj.personName}
@@ -1925,7 +2029,7 @@ export const UdharView: React.FC = () => {
                   </button>
                 </div>
 
-                <div className="p-6 space-y-6">
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 space-y-6">
                   {/* Date-to-Date Calculation Grid */}
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                     <div className="rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] p-3.5">
@@ -1991,11 +2095,20 @@ export const UdharView: React.FC = () => {
 
                     <button
                       type="button"
+                      onClick={() => setShareTarget({ kind: 'byaaj', record: viewingByaaj })}
+                      className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#16A34A] px-3.5 text-xs font-semibold text-white hover:bg-[#15803D] cursor-pointer"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      <span>Share PDF on WhatsApp</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => handlePrintStatement({ kind: 'byaaj', record: viewingByaaj })}
                       className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-3.5 text-xs font-semibold text-[#172033] hover:bg-[#F8FAFC] cursor-pointer"
                     >
                       <Printer className="h-4 w-4 text-[#2563EB]" />
-                      <span>Print Byaaj PDF</span>
+                      <span>Print</span>
                     </button>
 
                     <button
@@ -2017,11 +2130,38 @@ export const UdharView: React.FC = () => {
                     </button>
                   </div>
 
-                  {/* Partial Payment History Table */}
+                  {/* Partial Payment History Table (Paginated) */}
                   <div className="space-y-2.5">
-                    <h3 className="font-display text-sm font-bold text-[#172033]">
-                      Partial Payment History ({s.payments.length})
-                    </h3>
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-sm font-bold text-[#172033]">
+                        Partial Payment History ({s.payments.length})
+                      </h3>
+                      {totalPayPages > 1 && (
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="text-[#64748B] tabular-nums">
+                            Page {safePayPage} of {totalPayPages}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={safePayPage <= 1}
+                            onClick={() => setByaajPayPage((p) => Math.max(1, p - 1))}
+                            className="p-1.5 rounded-lg border border-[#E5EAF1] bg-white disabled:opacity-40 hover:bg-[#F8FAFC] cursor-pointer"
+                            aria-label="Previous payments page"
+                          >
+                            <ChevronLeft className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={safePayPage >= totalPayPages}
+                            onClick={() => setByaajPayPage((p) => Math.min(totalPayPages, p + 1))}
+                            className="p-1.5 rounded-lg border border-[#E5EAF1] bg-white disabled:opacity-40 hover:bg-[#F8FAFC] cursor-pointer"
+                            aria-label="Next payments page"
+                          >
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                     {s.payments.length === 0 ? (
                       <div className="rounded-xl border border-[#E5EAF1] p-6 text-center text-xs text-[#64748B]">
                         No partial payments recorded yet.
@@ -2038,7 +2178,7 @@ export const UdharView: React.FC = () => {
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#E5EAF1]">
-                            {s.payments.map((p) => (
+                            {paginatedPayments.map((p) => (
                               <tr key={p.id}>
                                 <td className="py-2.5 px-3 whitespace-nowrap text-[#172033]">
                                   {formatDisplayDate(p.date)}
@@ -2078,8 +2218,8 @@ export const UdharView: React.FC = () => {
 
         {/* Delete Confirmations */}
         {(deletingUdhaar || deletingByaaj) && (
-          <div className="fixed inset-0 z-[60] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="w-full max-w-sm rounded-2xl bg-white border border-[#E5EAF1] shadow-2xl p-6 space-y-4">
+          <div className="fixed inset-0 z-[60] overflow-y-auto overscroll-contain bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="my-auto w-full max-w-sm rounded-2xl bg-white border border-[#E5EAF1] shadow-2xl p-6 space-y-4">
               <div className="h-11 w-11 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
                 <Trash2 className="h-5 w-5" />
               </div>
@@ -2118,6 +2258,16 @@ export const UdharView: React.FC = () => {
               </div>
             </div>
           </div>
+        )}
+
+        {shareTarget && (
+          <UdharShareModal
+            target={shareTarget}
+            settings={settings}
+            profile={profile}
+            onClose={() => setShareTarget(null)}
+            onToast={pushToast}
+          />
         )}
 
         {showBrandingModal && <CompanyBrandingModal onClose={() => setShowBrandingModal(false)} />}

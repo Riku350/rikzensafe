@@ -12,11 +12,18 @@ import {
   SwitchCamera,
   ScanLine,
   Ban,
+  WifiOff,
 } from 'lucide-react';
-import jsQR from 'jsqr';
 import { classifyRawQrCode, type ParsedRikzenQr } from '../lib/idCard';
 import { useSafe, type QrVerificationResult } from '../context/SafeContext';
 import { speakHindiWelcome } from '../lib/speech';
+import {
+  classifyCameraError,
+  createQrFrameDecoder,
+  decodeQrFromImageFile,
+  startCameraStream,
+  type ClassifiedCameraError,
+} from '../lib/qrDecoder';
 
 interface QrScannerModalProps {
   mode?: 'unlock' | 'verify';
@@ -25,9 +32,9 @@ interface QrScannerModalProps {
   externalError?: string | null;
 }
 
-const SAME_QR_COOLDOWN_MS = 3500;
-const SCAN_INTERVAL_MS = 120;
-const AUTO_NEXT_DELAY_MS = 2800;
+const SAME_QR_COOLDOWN_MS = 3000;
+const SCAN_CADENCE_MS = 95;
+const AUTO_NEXT_DELAY_MS = 1800;
 
 export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   mode = 'unlock',
@@ -38,10 +45,10 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   const { verifyScannedQrIdentity, settings } = useSafe();
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [cameraState, setCameraState] = useState<'initializing' | 'ready' | 'denied'>('initializing');
+  const [cameraState, setCameraState] = useState<'initializing' | 'ready' | 'error'>('initializing');
+  const [cameraError, setCameraError] = useState<ClassifiedCameraError | null>(null);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [cameraRetryKey, setCameraRetryKey] = useState(0);
   const [torchOn, setTorchOn] = useState(false);
@@ -51,16 +58,18 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
   const [inlineError, setInlineError] = useState<string | null>(null);
   const [verifyResult, setVerifyResult] = useState<QrVerificationResult | null>(null);
   const [autoNextScan, setAutoNextScan] = useState(false);
-  const [autoCountdown, setAutoCountdown] = useState<number | null>(null);
+  const [autoCountdownMs, setAutoCountdownMs] = useState<number | null>(null);
   const [sessionScanCount, setSessionScanCount] = useState(0);
 
   const activeStreamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
   const pausedRef = useRef(false);
+  const decodingRef = useRef(false);
   const lastFrameTimeRef = useRef(0);
   const lastDecodedRef = useRef<{ raw: string; at: number } | null>(null);
   const autoTimerRef = useRef<number | null>(null);
   const countdownIntervalRef = useRef<number | null>(null);
+  const decoderRef = useRef<ReturnType<typeof createQrFrameDecoder> | null>(null);
 
   const clearAutoTimers = useCallback(() => {
     if (autoTimerRef.current) {
@@ -71,7 +80,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
       window.clearInterval(countdownIntervalRef.current);
       countdownIntervalRef.current = null;
     }
-    setAutoCountdown(null);
+    setAutoCountdownMs(null);
   }, []);
 
   const stopCamera = useCallback(() => {
@@ -95,24 +104,25 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     setInlineError(null);
     setIsVerifying(false);
     pausedRef.current = false;
+    decoderRef.current?.resetFrameClock();
   }, [clearAutoTimers]);
 
   // Schedule auto-resume when Auto Next Scan is enabled in verify mode
   useEffect(() => {
     clearAutoTimers();
-    if (mode === 'verify' && autoNextScan && verifyResult) {
-      let remaining = Math.ceil(AUTO_NEXT_DELAY_MS / 1000);
-      setAutoCountdown(remaining);
+    if (mode === 'verify' && autoNextScan && verifyResult && !isVerifying) {
+      const start = Date.now();
+      setAutoCountdownMs(AUTO_NEXT_DELAY_MS);
       countdownIntervalRef.current = window.setInterval(() => {
-        remaining -= 1;
-        setAutoCountdown(Math.max(0, remaining));
-      }, 1000);
+        const left = Math.max(0, AUTO_NEXT_DELAY_MS - (Date.now() - start));
+        setAutoCountdownMs(left);
+      }, 200);
       autoTimerRef.current = window.setTimeout(() => {
         handleScanNextId();
       }, AUTO_NEXT_DELAY_MS);
     }
     return clearAutoTimers;
-  }, [mode, autoNextScan, verifyResult, handleScanNextId, clearAutoTimers]);
+  }, [mode, autoNextScan, verifyResult, isVerifying, handleScanNextId, clearAutoTimers]);
 
   // Reflect external error from parent without stopping camera
   useEffect(() => {
@@ -158,13 +168,12 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           }
         } catch {
           setVerifyResult({
-            status: 'invalid',
+            status: 'network_error',
             canUnlock: false,
-            message: 'Unable to verify QR right now. Check connection and scan again.',
+            message: 'Network error while verifying QR. Check connection and scan again.',
           });
         } finally {
           setIsVerifying(false);
-          // Keep pausedRef = true while result panel is shown; SCAN NEXT ID or Auto Next Scan clears it
         }
         return;
       }
@@ -192,8 +201,6 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         if (onScanSuccess) {
           await onScanSuccess(classification.parsed);
         }
-        // If parent closes modal on success, unmount cleans up camera.
-        // If parent keeps modal open, release lock cleanly.
         setIsVerifying(false);
         pausedRef.current = false;
       } catch (err) {
@@ -209,28 +216,18 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     [mode, onScanSuccess, verifyScannedQrIdentity, settings?.voiceWelcomeEnabled]
   );
 
-  // Persistent camera stream + throttled continuous scan loop
+  // Persistent camera stream + fast continuous scan loop
   useEffect(() => {
     let active = true;
+    decoderRef.current = createQrFrameDecoder();
 
     async function startCamera() {
       stopCamera();
       setCameraState('initializing');
-
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setCameraState('denied');
-        return;
-      }
+      setCameraError(null);
 
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: { ideal: facingMode },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-          },
-          audio: false,
-        });
+        const stream = await startCameraStream(facingMode);
 
         if (!active) {
           stream.getTracks().forEach((t) => t.stop());
@@ -257,40 +254,37 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         const scanTick = (timestamp: number) => {
           if (!active) return;
 
-          if (!pausedRef.current && timestamp - lastFrameTimeRef.current >= SCAN_INTERVAL_MS) {
+          if (
+            !pausedRef.current &&
+            !decodingRef.current &&
+            timestamp - lastFrameTimeRef.current >= SCAN_CADENCE_MS
+          ) {
             lastFrameTimeRef.current = timestamp;
             const vid = videoRef.current;
-            const canvas = canvasRef.current;
-            if (vid && canvas && vid.readyState >= vid.HAVE_CURRENT_DATA && vid.videoWidth > 0) {
-              const scale = Math.min(1, 640 / Math.max(vid.videoWidth, vid.videoHeight));
-              const w = Math.max(1, Math.round(vid.videoWidth * scale));
-              const h = Math.max(1, Math.round(vid.videoHeight * scale));
-              if (canvas.width !== w || canvas.height !== h) {
-                canvas.width = w;
-                canvas.height = h;
-              }
-              const ctx = canvas.getContext('2d', { willReadFrequently: true });
-              if (ctx) {
-                ctx.drawImage(vid, 0, 0, w, h);
-                const imgData = ctx.getImageData(0, 0, w, h);
-                const code = jsQR(imgData.data, imgData.width, imgData.height, {
-                  inversionAttempts: 'attemptBoth',
+            const decoder = decoderRef.current;
+            if (vid && decoder) {
+              decodingRef.current = true;
+              void decoder
+                .decodeVideoFrame(vid)
+                .then((qrText) => {
+                  if (active && qrText && !pausedRef.current) {
+                    void processRawQr(qrText, false);
+                  }
+                })
+                .finally(() => {
+                  decodingRef.current = false;
                 });
-                if (code && code.data) {
-                  void processRawQr(code.data, false);
-                }
-              }
             }
           }
 
-          // ALWAYS schedule next animation frame so stream & loop stay alive without refresh
           rafRef.current = requestAnimationFrame(scanTick);
         };
 
         rafRef.current = requestAnimationFrame(scanTick);
-      } catch {
+      } catch (err) {
         if (!active) return;
-        setCameraState('denied');
+        setCameraError(classifyCameraError(err));
+        setCameraState('error');
       }
     }
 
@@ -317,42 +311,28 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
     }
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
     setInlineError(null);
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const scale = Math.min(1, 1200 / Math.max(img.width, img.height));
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const code = jsQR(data.data, data.width, data.height, {
-          inversionAttempts: 'attemptBoth',
-        });
-        if (code && code.data) {
-          void processRawQr(code.data, true);
-        } else {
-          setInlineError('No readable QR code was found in that image.');
-        }
-      };
-      img.src = String(event.target?.result || '');
-    };
-    reader.readAsDataURL(file);
+    try {
+      const qrText = await decodeQrFromImageFile(file);
+      if (qrText) {
+        await processRawQr(qrText, true);
+      } else {
+        setInlineError('No readable QR code was found in that image.');
+      }
+    } catch {
+      setInlineError('Could not read the selected image file.');
+    }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-white sm:bg-[#172033]/50 sm:backdrop-blur-xs sm:p-4">
-      <div className="relative w-full h-full sm:h-auto sm:max-w-lg sm:rounded-2xl bg-white text-[#172033] sm:shadow-2xl sm:border sm:border-[#E5EAF1] overflow-hidden flex flex-col">
+    <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain flex items-start sm:items-center justify-center bg-white sm:bg-[#172033]/50 sm:backdrop-blur-xs sm:p-4">
+      <div className="relative my-auto w-full min-h-dvh sm:min-h-0 sm:max-h-[calc(100dvh-2rem)] sm:max-w-lg sm:rounded-2xl bg-white text-[#172033] sm:shadow-2xl sm:border sm:border-[#E5EAF1] overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#E5EAF1] bg-white">
+        <div className="shrink-0 flex items-center justify-between px-5 py-4 border-b border-[#E5EAF1] bg-white">
           <div className="min-w-0">
             <h2 className="font-display text-base sm:text-lg font-bold text-[#172033]">
               {mode === 'verify' ? 'Instant QR ID Scanner' : 'Scan RIKZEN ID Card'}
@@ -376,9 +356,9 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
           </button>
         </div>
 
-        {/* Mode Bar for Verify Mode (Auto Next Scan Toggle) */}
+        {/* Mode Bar for Verify Mode */}
         {mode === 'verify' && (
-          <div className="px-5 py-2.5 bg-[#F8FAFC] border-b border-[#E5EAF1] flex items-center justify-between gap-3">
+          <div className="shrink-0 px-5 py-2.5 bg-[#F8FAFC] border-b border-[#E5EAF1] flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs text-[#64748B]">
               <ScanLine className="h-4 w-4 text-[#2563EB]" />
               <span>Camera stays live — zero refresh needed</span>
@@ -396,18 +376,16 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         )}
 
         {/* Camera Viewport & Result Area */}
-        <div className="p-5 bg-white flex-1 overflow-y-auto flex flex-col justify-center space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-5 bg-white flex flex-col justify-center space-y-4">
           <div className="relative w-full aspect-square max-w-[320px] mx-auto rounded-2xl bg-[#F8FAFC] border border-[#E5EAF1] overflow-hidden flex items-center justify-center">
-            {/* Video element stays mounted and live at all times */}
             <video
               ref={videoRef}
               playsInline
               muted
-              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-200 ${
+              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-150 ${
                 cameraState === 'ready' ? 'opacity-100' : 'opacity-0'
               }`}
             />
-            <canvas ref={canvasRef} className="hidden" />
 
             {/* Initializing */}
             {cameraState === 'initializing' && (
@@ -432,7 +410,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
               </div>
             )}
 
-            {/* Verifying Overlay (Camera keeps streaming behind it) */}
+            {/* Verifying Overlay */}
             {isVerifying && (
               <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-white/95 p-6 text-center space-y-2.5">
                 <div className="h-12 w-12 rounded-2xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center">
@@ -441,11 +419,11 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                 <p className="font-display text-base font-bold text-[#172033]">
                   Verifying RIKZEN ID...
                 </p>
-                <p className="text-xs text-[#64748B]">Checking active credential in Firestore</p>
+                <p className="text-xs text-[#64748B]">Checking active credential</p>
               </div>
             )}
 
-            {/* Continuous Verification Result Overlay (Camera stays alive underneath!) */}
+            {/* Continuous Verification Result Overlay */}
             {mode === 'verify' && verifyResult && !isVerifying && (
               <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-white/97 p-5 text-center space-y-3">
                 {verifyResult.status === 'verified' ? (
@@ -455,6 +433,8 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                         <img
                           src={verifyResult.photoDataUrl}
                           alt={verifyResult.fullName || 'Verified Member'}
+                          loading="lazy"
+                          decoding="async"
                           className="h-full w-full object-cover"
                         />
                       ) : (
@@ -483,7 +463,11 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                 ) : (
                   <>
                     <div className="h-14 w-14 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center">
-                      <Ban className="h-7 w-7" />
+                      {verifyResult.status === 'network_error' ? (
+                        <WifiOff className="h-7 w-7" />
+                      ) : (
+                        <Ban className="h-7 w-7" />
+                      )}
                     </div>
                     <div className="space-y-1">
                       <p className="font-display text-base font-bold text-rose-700">
@@ -493,6 +477,8 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                           ? 'Revoked ID Card'
                           : verifyResult.status === 'other_account'
                           ? 'Different Account ID'
+                          : verifyResult.status === 'network_error'
+                          ? 'Network Error'
                           : 'Invalid QR Code'}
                       </p>
                       <p className="text-xs text-[#64748B] leading-relaxed max-w-[260px]">
@@ -509,24 +495,24 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
                 >
                   <RefreshCw className="h-4 w-4" />
                   <span>
-                    {autoCountdown !== null && autoCountdown > 0
-                      ? `SCAN NEXT ID (${autoCountdown}s)`
+                    {autoCountdownMs !== null && autoCountdownMs > 0
+                      ? `SCAN NEXT ID (${(autoCountdownMs / 1000).toFixed(1)}s)`
                       : 'SCAN NEXT ID'}
                   </span>
                 </button>
               </div>
             )}
 
-            {/* Camera Permission Denied */}
-            {cameraState === 'denied' && (
+            {/* Camera Error State */}
+            {cameraState === 'error' && cameraError && (
               <div className="relative z-10 flex flex-col items-center justify-center p-5 text-center space-y-3">
                 <div className="h-12 w-12 rounded-2xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center">
                   <Camera className="h-6 w-6" />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-semibold text-[#172033]">Camera permission needed</p>
+                  <p className="text-sm font-semibold text-[#172033]">{cameraError.title}</p>
                   <p className="text-xs text-[#64748B] leading-relaxed max-w-[240px]">
-                    Allow camera access in your browser, or upload a saved RIKZEN ID Card image below.
+                    {cameraError.detail}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -551,7 +537,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             )}
           </div>
 
-          {/* Inline Error Banner (Never freezes scanner!) */}
+          {/* Inline Error Banner */}
           {inlineError && (
             <div className="flex items-start justify-between gap-2.5 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800">
               <div className="flex items-start gap-2">
@@ -576,7 +562,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
         </div>
 
         {/* Bottom Hardware Controls */}
-        <div className="px-5 py-3.5 bg-[#F8FAFC] border-t border-[#E5EAF1] flex items-center justify-between gap-2 flex-wrap">
+        <div className="shrink-0 px-5 py-3.5 bg-[#F8FAFC] border-t border-[#E5EAF1] flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
             {cameraState === 'ready' && (
               <button
@@ -621,7 +607,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({
             type="file"
             accept="image/*"
             className="hidden"
-            onChange={handleFileUpload}
+            onChange={(e) => void handleFileUpload(e)}
           />
 
           <button
