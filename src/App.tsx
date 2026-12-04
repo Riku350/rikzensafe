@@ -11,6 +11,7 @@ import {
   HandCoins,
   QrCode,
   Loader2,
+  Lock,
 } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { SafeProvider, useSafe } from './context/SafeContext';
@@ -74,6 +75,7 @@ const AppShell: React.FC = () => {
     dismissToast,
     activeQrSecret,
     isLocked,
+    lockApp,
   } = useSafe();
 
   const [activeTab, setActiveTab] = useState<NavTab>('home');
@@ -248,7 +250,15 @@ const AppShell: React.FC = () => {
           </nav>
         </div>
 
-        <div className="space-y-3 pt-4 border-t border-[#E5EAF1]">
+        <div className="space-y-2.5 pt-4 border-t border-[#E5EAF1]">
+          <button
+            type="button"
+            onClick={lockApp}
+            className="w-full min-h-[42px] flex items-center justify-center gap-2 rounded-xl border border-[#E5EAF1] bg-white text-xs font-semibold text-[#172033] hover:border-[#2563EB] hover:text-[#2563EB] transition-colors cursor-pointer"
+          >
+            <Lock className="h-3.5 w-3.5" />
+            <span>Lock Safe</span>
+          </button>
           <PWAInstallButton />
         </div>
       </aside>
@@ -268,6 +278,16 @@ const AppShell: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={lockApp}
+              aria-label="Lock Safe Now"
+              title="Lock Safe Now"
+              className="min-h-[36px] px-2.5 flex items-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-[#F8FAFC] text-xs font-semibold text-[#172033] hover:border-[#2563EB] hover:text-[#2563EB] transition-colors cursor-pointer"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              <span>Lock</span>
+            </button>
             <PWAInstallButton compact />
           </div>
         </header>

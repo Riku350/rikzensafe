@@ -58,6 +58,15 @@ import {
   wrapMasterKeyWithPassphrase,
 } from '../lib/crypto';
 import {
+  LEASE_STORAGE_KEY,
+  clearUnlockLease,
+  createUnlockLease,
+  readRawUnlockLease,
+  touchUnlockLease,
+  validateStoredUnlockLease,
+  type UnlockSessionLease,
+} from '../lib/lockSession';
+import {
   isPlatformBiometricSupported,
   registerBiometricCredential,
 } from '../lib/biometrics';
@@ -376,85 +385,193 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [biometricSupported, setBiometricSupported] = useState(false);
   const [activeQrSecret, setActiveQrSecret] = useState<string | null>(null);
   const [onboardingCardPreview, setOnboardingCardPreview] = useState<UserProfile | null>(null);
-  // Strict in-memory lock: ALWAYS starts locked on every load/refresh/new tab.
-  // Never trusts sessionStorage/localStorage to auto-unlock; only explicit QR verification can unlock.
-  const [isLocked, setIsLocked] = useState<boolean>(true);
-  const lastActivityRef = useRef<number>(Date.now());
-  const backgroundAtRef = useRef<number | null>(null);
+  const currentDeviceKey = useMemo(() => getOrCreateLocalDeviceKey(), []);
 
-  const clearLegacyLockStorage = useCallback(() => {
-    try {
-      sessionStorage.removeItem('rikzen_last_active');
-      sessionStorage.removeItem('rikzen_bg_time');
-    } catch {
-      // Ignore storage access restrictions
-    }
+  const getProfileCredAnchor = useCallback((p: UserProfile): string => {
+    return (p.qrLookupId || p.qrCredentialHash || p.rikzenId || '').trim();
   }, []);
 
-  // Purge any legacy sessionStorage timestamps on mount so refresh can never bypass lock
-  useEffect(() => {
-    clearLegacyLockStorage();
-  }, [clearLegacyLockStorage]);
+  // Starts locked by default until verified either by an unexpired, cryptographically-bound
+  // QR unlock lease (within user's configured autoLockMinutes) or a fresh QR scan.
+  const [isLocked, setIsLocked] = useState<boolean>(true);
+  const activeLeaseRef = useRef<UnlockSessionLease | null>(null);
+  const lastActivityRef = useRef<number>(Date.now());
+  const lastLeasePersistRef = useRef<number>(0);
+  const backgroundAtRef = useRef<number | null>(null);
+  const isUnloadingRef = useRef<boolean>(false);
 
   const lockApp = useCallback(() => {
     setVaultMek(null);
     setIsLocked(true);
+    activeLeaseRef.current = null;
     backgroundAtRef.current = null;
-    clearLegacyLockStorage();
-  }, [clearLegacyLockStorage]);
+    clearUnlockLease();
+  }, []);
 
-  // Auto-lock inactivity & background guard — ONLY runs while unlocked and can ONLY lock (never unlock).
+  // Auto-lock timer, phone screen-off / sleep guard, and cross-tab sync.
+  // ONLY runs while unlocked (`!isLocked`) and can ONLY lock (never auto-unlock).
   useEffect(() => {
     if (isLocked) return;
 
+    const limitMinutes = settings?.autoLockMinutes ?? DEFAULT_SETTINGS.autoLockMinutes;
+    const lockOnBg = settings?.lockOnBackground ?? DEFAULT_SETTINGS.lockOnBackground;
+    const limitMs = Math.round(limitMinutes * 60_000);
+
     lastActivityRef.current = Date.now();
+    lastLeasePersistRef.current = Date.now();
     backgroundAtRef.current = null;
+    isUnloadingRef.current = false;
+
+    const flushLease = (activityTime: number) => {
+      if (limitMinutes <= 0) {
+        clearUnlockLease();
+        activeLeaseRef.current = null;
+        return;
+      }
+      if (activeLeaseRef.current) {
+        activeLeaseRef.current = touchUnlockLease(
+          activeLeaseRef.current,
+          limitMinutes,
+          lockOnBg,
+          activityTime
+        );
+        lastLeasePersistRef.current = Date.now();
+      }
+    };
+
+    const checkExpiryOrLock = (): boolean => {
+      const now = Date.now();
+      if (limitMinutes <= 0) {
+        if (backgroundAtRef.current !== null) {
+          lockApp();
+          return true;
+        }
+        return false;
+      }
+
+      // Cross-tab revocation check: if another tab cleared the lease, lock immediately
+      if (activeLeaseRef.current && !readRawUnlockLease()) {
+        lockApp();
+        return true;
+      }
+
+      // Clock rollback protection (> 5s backward jump)
+      if (now < lastActivityRef.current - 5000) {
+        lockApp();
+        return true;
+      }
+
+      const idleExpired = now - lastActivityRef.current >= limitMs;
+      const bgExpired =
+        backgroundAtRef.current !== null && now - backgroundAtRef.current >= limitMs;
+      const leaseExpired =
+        activeLeaseRef.current !== null && now >= activeLeaseRef.current.expiresAt;
+
+      if (idleExpired || bgExpired || leaseExpired) {
+        lockApp();
+        return true;
+      }
+      return false;
+    };
 
     const markActivity = () => {
-      lastActivityRef.current = Date.now();
+      if (document.visibilityState !== 'visible') return;
+      if (checkExpiryOrLock()) return;
+      const now = Date.now();
+      lastActivityRef.current = now;
+      // Throttle localStorage writes to once every 2 seconds for zero overhead
+      if (now - lastLeasePersistRef.current >= 2000) {
+        flushLease(now);
+      }
+    };
+
+    const handleBeforeUnload = () => {
+      isUnloadingRef.current = true;
+      // Persist the true lastActivity time (without granting extra idle time)
+      flushLease(lastActivityRef.current);
+      window.setTimeout(() => {
+        isUnloadingRef.current = false;
+      }, 2000);
+    };
+
+    const handlePageHide = () => {
+      flushLease(lastActivityRef.current);
     };
 
     const handleVisibilityChange = () => {
-      const limitMinutes = settings?.autoLockMinutes ?? 10;
       if (document.visibilityState === 'hidden') {
         backgroundAtRef.current = Date.now();
-        if (limitMinutes === 0 || settings?.lockOnBackground) {
+        // If "Immediately" (0) or "Lock on Phone Screen Off / Background" is enabled:
+        // lock instantly when phone screen turns off or user leaves the app (except plain refresh).
+        if ((limitMinutes === 0 || lockOnBg) && !isUnloadingRef.current) {
           lockApp();
+          return;
         }
+        if (limitMinutes === 0 && isUnloadingRef.current) {
+          clearUnlockLease();
+          activeLeaseRef.current = null;
+          return;
+        }
+        flushLease(lastActivityRef.current);
       } else if (document.visibilityState === 'visible') {
-        const bgTime = backgroundAtRef.current ?? lastActivityRef.current;
-        const elapsedMinutes = (Date.now() - bgTime) / 60000;
-        if (limitMinutes === 0 || elapsedMinutes >= limitMinutes) {
-          lockApp();
-        } else {
+        if (!checkExpiryOrLock()) {
           backgroundAtRef.current = null;
-          lastActivityRef.current = Date.now();
         }
       }
     };
 
-    const inactivityTimer = window.setInterval(() => {
-      const limitMinutes = settings?.autoLockMinutes ?? 10;
-      if (limitMinutes <= 0) return;
-      const idleMinutes = (Date.now() - lastActivityRef.current) / 60000;
-      if (idleMinutes >= limitMinutes) {
+    const handleResumeCheck = () => {
+      if (document.visibilityState === 'visible') {
+        if (!checkExpiryOrLock()) {
+          backgroundAtRef.current = null;
+        }
+      }
+    };
+
+    // Page Lifecycle API: fires when mobile OS freezes background page (phone sleep / power-off)
+    const handleFreeze = () => {
+      lockApp();
+    };
+
+    // Cross-tab lock synchronization
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === LEASE_STORAGE_KEY && !e.newValue) {
         lockApp();
       }
-    }, 10000);
+    };
 
-    window.addEventListener('mousemove', markActivity, { passive: true });
+    // Exact 1-second timer check so 30s / 1m auto-lock fires accurately on time
+    const inactivityTimer = window.setInterval(() => {
+      checkExpiryOrLock();
+    }, 1000);
+
+    window.addEventListener('pointerdown', markActivity, { passive: true });
     window.addEventListener('keydown', markActivity, { passive: true });
     window.addEventListener('touchstart', markActivity, { passive: true });
-    window.addEventListener('pointerdown', markActivity, { passive: true });
+    window.addEventListener('mousemove', markActivity, { passive: true });
+    window.addEventListener('scroll', markActivity, { passive: true });
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('pageshow', handleResumeCheck);
+    window.addEventListener('focus', handleResumeCheck);
+    window.addEventListener('storage', handleStorage);
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    document.addEventListener('freeze', handleFreeze as EventListener);
 
     return () => {
       window.clearInterval(inactivityTimer);
-      window.removeEventListener('mousemove', markActivity);
+      window.removeEventListener('pointerdown', markActivity);
       window.removeEventListener('keydown', markActivity);
       window.removeEventListener('touchstart', markActivity);
-      window.removeEventListener('pointerdown', markActivity);
+      window.removeEventListener('mousemove', markActivity);
+      window.removeEventListener('scroll', markActivity);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('pageshow', handleResumeCheck);
+      window.removeEventListener('focus', handleResumeCheck);
+      window.removeEventListener('storage', handleStorage);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      document.removeEventListener('freeze', handleFreeze as EventListener);
     };
   }, [isLocked, settings?.autoLockMinutes, settings?.lockOnBackground, lockApp]);
 
@@ -471,8 +588,6 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
-
-  const currentDeviceKey = useMemo(() => getOrCreateLocalDeviceKey(), []);
 
   useEffect(() => {
     void isPlatformBiometricSupported().then(setBiometricSupported);
@@ -497,21 +612,63 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setVaultEntries([]);
         setVaultMek(null);
         setIsLocked(true);
+        activeLeaseRef.current = null;
         setProfileLoading(false);
         setAuthReady(true);
         setActiveQrSecret(null);
-        clearLegacyLockStorage();
+        clearUnlockLease();
         return;
       }
 
       setProfileLoading(true);
       try {
         const userDocRef = doc(db, 'users', u.uid);
-        const userSnap = await getDoc(userDocRef);
+        const settingsDocRef = doc(db, 'settings', u.uid);
+        const [userSnap, settingsSnap] = await Promise.all([
+          getDoc(userDocRef),
+          getDoc(settingsDocRef),
+        ]);
+
+        const loadedSettings = settingsSnap.exists()
+          ? (settingsSnap.data() as UserSettings)
+          : null;
+        setSettings(loadedSettings);
 
         if (userSnap.exists()) {
           const pData = userSnap.data() as UserProfile;
           setProfile(pData);
+
+          // Validate stored cryptographically-bound unlock lease BEFORE showing UI.
+          // If user was already locked or timer expired -> stays strictly locked (zero auto-unlock).
+          // If user closed/reopened within their configured autoLockMinutes -> stays smoothly unlocked.
+          if (pData.accountStatus === 'locked' || !pData.rikzenId) {
+            clearUnlockLease();
+            activeLeaseRef.current = null;
+            setIsLocked(true);
+          } else if (activeLeaseRef.current && activeLeaseRef.current.uid === u.uid) {
+            // Already unlocked via explicit QR scan during this auth handoff
+            setIsLocked(false);
+          } else {
+            const leaseCheck = await validateStoredUnlockLease({
+              uid: u.uid,
+              rikzenId: pData.rikzenId,
+              deviceKey: currentDeviceKey,
+              credAnchor: getProfileCredAnchor(pData),
+              autoLockMinutes: loadedSettings?.autoLockMinutes,
+              lockOnBackground: loadedSettings?.lockOnBackground,
+            });
+            if (activeLeaseRef.current && activeLeaseRef.current.uid === u.uid) {
+              setIsLocked(false);
+            } else if (leaseCheck.valid && leaseCheck.lease) {
+              activeLeaseRef.current = leaseCheck.lease;
+              lastActivityRef.current = leaseCheck.lease.lastActiveAt;
+              setIsLocked(false);
+            } else {
+              activeLeaseRef.current = null;
+              setIsLocked(true);
+            }
+          }
+
           if (pData.rikzenId) {
             const cloudSecret = pData.qrCredentialSalt?.trim();
             if (cloudSecret && cloudSecret.length >= 16) {
@@ -545,6 +702,9 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         } else {
           setProfile(null);
+          clearUnlockLease();
+          activeLeaseRef.current = null;
+          setIsLocked(true);
         }
 
         unsubs.push(
@@ -996,6 +1156,17 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
         saveLocalQrSecret(scanned.rikzenId, scanned.qrVersion || 1, scanned.qrSecretToken);
         setActiveQrSecret(scanned.qrSecretToken);
       }
+
+      if (uid && targetProfile) {
+        activeLeaseRef.current = await createUnlockLease({
+          uid,
+          rikzenId: targetProfile.rikzenId,
+          deviceKey: currentDeviceKey,
+          credAnchor: getProfileCredAnchor(targetProfile),
+          autoLockMinutes: settings?.autoLockMinutes ?? DEFAULT_SETTINGS.autoLockMinutes,
+          lockOnBackground: settings?.lockOnBackground ?? DEFAULT_SETTINGS.lockOnBackground,
+        });
+      }
       lastActivityRef.current = Date.now();
       backgroundAtRef.current = null;
       setIsLocked(false);
@@ -1003,7 +1174,15 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       void logSecurityEvent('app_unlocked', `Unlocked via Digital ID QR (v${scanned.qrVersion || 1})`);
       return { ok: true };
     },
-    [profile, verifyParsedQrAgainstProfile, logSecurityEvent]
+    [
+      profile,
+      settings?.autoLockMinutes,
+      settings?.lockOnBackground,
+      currentDeviceKey,
+      getProfileCredAnchor,
+      verifyParsedQrAgainstProfile,
+      logSecurityEvent,
+    ]
   );
 
   const startCreateAccountGoogleSignIn = useCallback(async (): Promise<GoogleSignInOutcome> => {
@@ -1090,6 +1269,28 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setActiveQrSecret(scanned.qrSecretToken);
       }
 
+      let effectiveAutoLock = settings?.autoLockMinutes ?? DEFAULT_SETTINGS.autoLockMinutes;
+      let effectiveLockOnBg = settings?.lockOnBackground ?? DEFAULT_SETTINGS.lockOnBackground;
+      try {
+        const sSnap = await getDoc(doc(db, 'settings', activeUser.uid));
+        if (sSnap.exists()) {
+          const sData = sSnap.data() as UserSettings;
+          effectiveAutoLock = sData.autoLockMinutes ?? effectiveAutoLock;
+          effectiveLockOnBg = sData.lockOnBackground ?? effectiveLockOnBg;
+        }
+      } catch {
+        // Fallback to defaults if offline
+      }
+
+      activeLeaseRef.current = await createUnlockLease({
+        uid: activeUser.uid,
+        rikzenId: loadedProfile.rikzenId,
+        deviceKey: currentDeviceKey,
+        credAnchor: getProfileCredAnchor(loadedProfile),
+        autoLockMinutes: effectiveAutoLock,
+        lockOnBackground: effectiveLockOnBg,
+      });
+
       setProfile(loadedProfile);
       lastActivityRef.current = Date.now();
       backgroundAtRef.current = null;
@@ -1100,7 +1301,14 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
       return { ok: true, profile: loadedProfile };
     },
-    [verifyParsedQrAgainstProfile, logSecurityEvent]
+    [
+      settings?.autoLockMinutes,
+      settings?.lockOnBackground,
+      currentDeviceKey,
+      getProfileCredAnchor,
+      verifyParsedQrAgainstProfile,
+      logSecurityEvent,
+    ]
   );
 
   const completeOnboarding = useCallback(
@@ -1201,6 +1409,14 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
 
       await logSecurityEvent('account_created', `Registered Lifetime RIKZEN ID ${params.rikzenId}`);
+      activeLeaseRef.current = await createUnlockLease({
+        uid,
+        rikzenId: userProfile.rikzenId,
+        deviceKey: currentDeviceKey,
+        credAnchor: getProfileCredAnchor(userProfile),
+        autoLockMinutes: DEFAULT_SETTINGS.autoLockMinutes,
+        lockOnBackground: DEFAULT_SETTINGS.lockOnBackground,
+      });
       setProfile(userProfile);
       setOnboardingCardPreview(userProfile);
       lastActivityRef.current = Date.now();
@@ -1209,7 +1425,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       pushToast('success', 'RIKZEN SAFE account created with your permanent lifetime Digital ID!');
       return userProfile;
     },
-    [currentDeviceKey, logSecurityEvent, pushToast]
+    [currentDeviceKey, getProfileCredAnchor, logSecurityEvent, pushToast]
   );
 
   const dismissOnboardingCardPreview = useCallback(() => {
@@ -1266,12 +1482,57 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
             updatedAt: serverTimestamp(),
           });
         }
+        // Immediately sync active unlock lease when Auto-Lock Timer or Screen-Off Lock changes
+        if (
+          !isLocked &&
+          profile &&
+          (updates.autoLockMinutes !== undefined || updates.lockOnBackground !== undefined)
+        ) {
+          const nextMinutes =
+            updates.autoLockMinutes ?? settings?.autoLockMinutes ?? DEFAULT_SETTINGS.autoLockMinutes;
+          const nextBgLock =
+            updates.lockOnBackground ??
+            settings?.lockOnBackground ??
+            DEFAULT_SETTINGS.lockOnBackground;
+          const now = Date.now();
+          lastActivityRef.current = now;
+
+          if (nextMinutes <= 0) {
+            clearUnlockLease();
+            activeLeaseRef.current = null;
+          } else if (activeLeaseRef.current) {
+            activeLeaseRef.current = touchUnlockLease(
+              activeLeaseRef.current,
+              nextMinutes,
+              nextBgLock,
+              now
+            );
+          } else {
+            activeLeaseRef.current = await createUnlockLease({
+              uid,
+              rikzenId: profile.rikzenId,
+              deviceKey: currentDeviceKey,
+              credAnchor: getProfileCredAnchor(profile),
+              autoLockMinutes: nextMinutes,
+              lockOnBackground: nextBgLock,
+            });
+          }
+        }
+
         pushToast('success', 'Settings updated.');
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `settings/${uid}`);
       }
     },
-    [pushToast]
+    [
+      isLocked,
+      profile,
+      settings?.autoLockMinutes,
+      settings?.lockOnBackground,
+      currentDeviceKey,
+      getProfileCredAnchor,
+      pushToast,
+    ]
   );
 
   const enableBiometricAuth = useCallback(async () => {
@@ -2133,13 +2394,14 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setVaultMek(null);
       setActiveQrSecret(null);
       setIsLocked(true);
+      activeLeaseRef.current = null;
       backgroundAtRef.current = null;
-      clearLegacyLockStorage();
+      clearUnlockLease();
       pushToast('info', 'Signed out successfully.');
     } catch {
       pushToast('error', 'Logout failed.');
     }
-  }, [pushToast, clearLegacyLockStorage]);
+  }, [pushToast]);
 
   const deleteEntireAccount = useCallback(async () => {
     const u = auth.currentUser;
@@ -2183,12 +2445,13 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSettings(null);
       setVaultMek(null);
       setIsLocked(true);
-      clearLegacyLockStorage();
+      activeLeaseRef.current = null;
+      clearUnlockLease();
       pushToast('info', 'Account and all data deleted permanently.');
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Failed to delete account. Please re-authenticate.');
     }
-  }, [profile?.qrLookupId, pushToast, clearLegacyLockStorage]);
+  }, [profile?.qrLookupId, pushToast]);
 
   const value = useMemo<SafeContextValue>(
     () => ({

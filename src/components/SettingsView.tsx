@@ -7,6 +7,7 @@ import {
   Download,
   Fingerprint,
   KeyRound,
+  Lock,
   LogOut,
   Shield,
   ShieldCheck,
@@ -50,6 +51,7 @@ export const SettingsView: React.FC = () => {
     biometricSupported,
     updateProfileInfo,
     updateSettings,
+    lockApp,
     enableBiometricAuth,
     disableBiometricAuth,
     toggleDeviceTrust,
@@ -343,16 +345,58 @@ export const SettingsView: React.FC = () => {
                 onChange={(e) => void updateSettings({ autoLockMinutes: Number(e.target.value) })}
                 className="w-full min-h-[44px] rounded-xl bg-[#F5F7FA] border border-[#E5EAF1] px-3 text-sm text-[#172033] focus:border-[#2563EB] focus:outline-none"
               >
-                <option value={0}>Immediately</option>
+                <option value={0}>Immediately (On Leave / Close)</option>
                 <option value={0.5}>30 seconds</option>
                 <option value={1}>1 minute</option>
+                <option value={2}>2 minutes</option>
                 <option value={5}>5 minutes</option>
                 <option value={10}>10 minutes</option>
                 <option value={15}>15 minutes</option>
                 <option value={30}>30 minutes</option>
                 <option value={60}>1 hour</option>
               </select>
+              <p className="text-[11px] text-[#64748B] mt-1.5 leading-relaxed">
+                Safe stays unlocked for this exact duration even if you briefly close and reopen the website, then locks automatically once the timer expires or your phone sleeps.
+              </p>
             </div>
+
+            <div className="flex items-center justify-between gap-3 pt-3 border-t border-[#E5EAF1]">
+              <div className="space-y-0.5">
+                <span className="text-xs font-semibold text-[#172033]">
+                  Instant Lock on Phone Screen Off / Background
+                </span>
+                <p className="text-[11px] text-[#64748B] leading-snug">
+                  Lock immediately whenever your phone screen turns off or you switch away (overrides timer)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  void updateSettings({ lockOnBackground: !(settings?.lockOnBackground ?? false) })
+                }
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  settings?.lockOnBackground ? 'bg-[#2563EB]' : 'bg-[#E5EAF1]'
+                }`}
+                role="switch"
+                aria-checked={Boolean(settings?.lockOnBackground)}
+                aria-label="Instant Lock on Phone Screen Off or Background"
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                    settings?.lockOnBackground ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={lockApp}
+              className="w-full min-h-[42px] flex items-center justify-center gap-2 rounded-xl bg-[#EFF6FF] border border-[#2563EB]/25 text-xs font-semibold text-[#2563EB] hover:bg-[#DBEAFE] transition-colors cursor-pointer"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              <span>Lock Safe Now</span>
+            </button>
 
             <div>
               <label className="block text-xs font-semibold text-[#64748B] mb-1">UI Density</label>
