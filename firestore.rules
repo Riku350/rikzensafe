@@ -495,13 +495,19 @@ service cloud.firestore {
         && incoming().issuedAt == existing().issuedAt
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
+        && (!('qrLookupId' in existing()) || existing().qrLookupId == '' || incoming().qrLookupId == existing().qrLookupId)
+        && (!('qrCredentialHash' in existing()) || existing().qrCredentialHash == '' || incoming().qrCredentialHash == existing().qrCredentialHash)
+        && (!('qrVersion' in existing()) || incoming().qrVersion == existing().qrVersion)
+        && (!('qrCredentialSalt' in existing()) || existing().qrCredentialSalt == '' || incoming().qrCredentialSalt == existing().qrCredentialSalt)
         && (
           // Action: Update Profile Info
           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'mobile', 'photoDataUrl', 'updatedAt'])
-          // Action: Rotate / Upgrade QR Credential
-          || incoming().diff(existing()).affectedKeys().hasOnly([
-            'qrCredentialHash', 'qrCredentialSalt', 'qrVersion', 'qrLookupId', 'updatedAt'
-          ])
+          // Action: One-time cloud sync of permanent QR secret (only if not yet stored; immutable forever after)
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly(['qrCredentialSalt', 'updatedAt'])
+            && (!('qrCredentialSalt' in existing()) || existing().qrCredentialSalt == '')
+            && isStr(incoming().qrCredentialSalt, 16, 128)
+          )
           // Action: Configure or Re-wrap Vault Master Key
           || incoming().diff(existing()).affectedKeys().hasOnly([
             'vaultConfigured', 'vaultKeyWrapped', 'vaultKeyIv', 'vaultKeySalt',
@@ -522,7 +528,7 @@ service cloud.firestore {
     }
 
     // =========================================================
-    // 2. QR Credentials (Owner-isolated, zero enumeration)
+    // 2. QR Credentials (Owner-isolated, lifetime immutable)
     // =========================================================
     match /qr_credentials/{lookupId} {
       allow get: if isSignedIn() && isValidId(lookupId) && existing().userId == request.auth.uid;
@@ -532,18 +538,11 @@ service cloud.firestore {
         && isValidId(lookupId)
         && lookupId.size() == 64
         && isValidQrCredential(incoming())
+        && incoming().status == 'active'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerifiedUser()
-        && isValidId(lookupId)
-        && isValidQrCredential(incoming())
-        && existing().userId == request.auth.uid
-        && incoming().userId == existing().userId
-        && incoming().rikzenId == existing().rikzenId
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow update: if false;
 
       allow delete: if isVerifiedUser()
         && isValidId(lookupId)

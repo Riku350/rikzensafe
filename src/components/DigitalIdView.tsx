@@ -8,8 +8,6 @@ import {
   Share2,
   ShieldCheck,
   Smartphone,
-  Sparkles,
-  AlertTriangle,
   Globe,
   Edit3,
   X,
@@ -36,7 +34,6 @@ export const DigitalIdView: React.FC = () => {
     settings,
     activeQrSecret,
     isCurrentDeviceTrusted,
-    regenerateDigitalIdCard,
     updateSettings,
     pushToast,
   } = useSafe();
@@ -44,7 +41,6 @@ export const DigitalIdView: React.FC = () => {
   const [flipped, setFlipped] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [showRegenerateConfirm, setShowRegenerateConfirm] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [showInstantScanner, setShowInstantScanner] = useState(false);
 
@@ -122,18 +118,6 @@ export const DigitalIdView: React.FC = () => {
     }
   };
 
-  const handleConfirmRegenerate = async () => {
-    setBusyAction('regenerate');
-    setShowRegenerateConfirm(false);
-    try {
-      await regenerateDigitalIdCard();
-    } catch {
-      pushToast('error', 'Failed to re-generate Digital ID Card.');
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
   return (
     <div className="space-y-6 pb-8 max-w-4xl mx-auto min-w-0">
       {/* Clean Header */}
@@ -173,16 +157,6 @@ export const DigitalIdView: React.FC = () => {
           >
             <Edit3 className="h-3.5 w-3.5" />
             <span>Edit</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowRegenerateConfirm(true)}
-            disabled={Boolean(busyAction)}
-            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-[#C5A34A]/50 bg-[#FEFCE8] px-3 text-xs font-semibold text-[#854D0E] hover:bg-[#FEF9C3] cursor-pointer"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>Re-generate</span>
           </button>
         </div>
       </div>
@@ -371,39 +345,6 @@ export const DigitalIdView: React.FC = () => {
         </div>
       </div>
 
-      {/* Notice when rotated v2+ QR key is not yet synced to this browser */}
-      {profile.qrLookupId && !activeQrSecret && (profile.qrVersion || 1) >= 2 && (
-        <div className="max-w-[680px] mx-auto rounded-2xl border border-amber-200 bg-amber-50/80 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5 min-w-0">
-            <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
-            <div className="text-xs text-amber-900 space-y-0.5">
-              <p className="font-semibold">
-                Card v{profile.qrVersion} key is not stored on this browser yet
-              </p>
-              <p className="text-amber-800/90 leading-relaxed">
-                Scan your previously downloaded v{profile.qrVersion} ID Card once in the Instant QR Scanner to sync it here, or tap Re-generate to issue a fresh active card on this device.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowInstantScanner(true)}
-              className="min-h-[36px] rounded-xl bg-white border border-amber-300 px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
-            >
-              Sync via Scan
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowRegenerateConfirm(true)}
-              className="min-h-[36px] rounded-xl bg-[#2563EB] px-3 text-xs font-semibold text-white hover:bg-[#1D4ED8] cursor-pointer"
-            >
-              Re-generate
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Download & Print Controls */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 max-w-[680px] mx-auto">
         <button
@@ -478,9 +419,9 @@ export const DigitalIdView: React.FC = () => {
 
         <div className="rounded-2xl bg-white border border-[#E5EAF1] p-4 space-y-1">
           <Lock className="h-5 w-5 text-[#2563EB]" />
-          <p className="text-sm font-semibold text-[#172033]">Revocable Card</p>
+          <p className="text-sm font-semibold text-[#172033]">Lifetime Fixed QR</p>
           <p className="text-xs text-[#64748B] leading-relaxed">
-            Re-generating issues a new QR version and immediately revokes older printed cards.
+            Once issued, your Digital ID QR code is permanently locked to your account and never changes across devices.
           </p>
         </div>
       </div>
@@ -555,39 +496,6 @@ export const DigitalIdView: React.FC = () => {
               </button>
             </div>
           </form>
-        </div>
-      )}
-
-      {/* Re-generate Confirmation Modal */}
-      {showRegenerateConfirm && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white border border-[#E5EAF1] shadow-2xl p-6 space-y-4">
-            <div className="h-11 w-11 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">
-              <AlertTriangle className="h-5 w-5" />
-            </div>
-            <h3 className="font-display text-base font-bold text-[#172033]">
-              Re-generate Digital ID Card?
-            </h3>
-            <p className="text-xs text-[#64748B] leading-relaxed">
-              This issues card version {(profile.qrVersion || 1) + 1} and immediately revokes your previous QR code.
-            </p>
-            <div className="flex gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowRegenerateConfirm(false)}
-                className="flex-1 min-h-[40px] rounded-xl border border-[#E5EAF1] text-xs font-semibold text-[#64748B] cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleConfirmRegenerate()}
-                className="flex-1 min-h-[40px] rounded-xl bg-[#2563EB] text-xs font-semibold text-white hover:bg-[#1D4ED8] cursor-pointer"
-              >
-                Confirm
-              </button>
-            </div>
-          </div>
         </div>
       )}
     </div>

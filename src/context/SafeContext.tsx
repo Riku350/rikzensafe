@@ -48,7 +48,6 @@ import {
   encryptJsonWithMek,
   encryptTextWithMek,
   generateMasterEncryptionKey,
-  generateQrSecretToken,
   generateRecoveryKey,
   generateRikzenId,
   generateSafeId,
@@ -330,7 +329,6 @@ export interface SafeContextValue {
     recoveryKey: string;
     qrSecretToken: string;
   }) => Promise<UserProfile>;
-  regenerateDigitalIdCard: () => Promise<string>;
   updateProfileInfo: (input: {
     fullName: string;
     mobile: string;
@@ -492,9 +490,34 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const pData = userSnap.data() as UserProfile;
           setProfile(pData);
           if (pData.rikzenId) {
-            const cachedSecret = getLocalQrSecret(pData.rikzenId, pData.qrVersion || 1);
-            if (cachedSecret) {
-              setActiveQrSecret(cachedSecret);
+            const cloudSecret = pData.qrCredentialSalt?.trim();
+            if (cloudSecret && cloudSecret.length >= 16) {
+              setActiveQrSecret(cloudSecret);
+              saveLocalQrSecret(pData.rikzenId, pData.qrVersion || 1, cloudSecret);
+            } else {
+              const cachedSecret = getLocalQrSecret(pData.rikzenId, pData.qrVersion || 1);
+              if (cachedSecret) {
+                setActiveQrSecret(cachedSecret);
+                // One-time cloud backfill so this exact permanent QR never changes across devices/browsers
+                void (async () => {
+                  try {
+                    const expectedLookup = await computeQrLookupId(pData.rikzenId, cachedSecret);
+                    if (!pData.qrLookupId || expectedLookup === pData.qrLookupId) {
+                      await updateDoc(doc(db, 'users', u.uid), {
+                        qrCredentialSalt: cachedSecret,
+                        updatedAt: serverTimestamp(),
+                      });
+                      setProfile((prev) =>
+                        prev && !prev.qrCredentialSalt
+                          ? { ...prev, qrCredentialSalt: cachedSecret }
+                          : prev
+                      );
+                    }
+                  } catch {
+                    // Ignore if already synced or offline
+                  }
+                })();
+              }
             }
           }
         } else {
@@ -705,13 +728,30 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 };
               }
 
-              // Sync verified v2 secret locally so Digital ID Card stays in sync on this device/origin
+              // Sync verified permanent v2 secret locally & one-time to Firestore if not yet stored
               saveLocalQrSecret(
                 targetProfile.rikzenId,
                 qrRecord.qrVersion || scanned.qrVersion || 1,
                 scanned.qrSecretToken
               );
               setActiveQrSecret(scanned.qrSecretToken);
+              if (!targetProfile.qrCredentialSalt) {
+                const tokenToSync = scanned.qrSecretToken;
+                void updateDoc(doc(db, 'users', uid), {
+                  qrCredentialSalt: tokenToSync,
+                  updatedAt: serverTimestamp(),
+                })
+                  .then(() => {
+                    setProfile((prev) =>
+                      prev && !prev.qrCredentialSalt
+                        ? { ...prev, qrCredentialSalt: tokenToSync }
+                        : prev
+                    );
+                  })
+                  .catch(() => {
+                    // Ignore if already synced or offline
+                  });
+              }
 
               return {
                 status: 'verified',
@@ -752,7 +792,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
             issuedAt: scanned.issuedAt,
             canUnlock: false,
             message:
-              'Credential is revoked or invalid for this account. Please scan your active ID card.',
+              'Credential is invalid for this account. Please scan your official Digital ID Card.',
           };
         }
 
@@ -767,7 +807,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
       }
 
-      // Version 1 structured card (accepted when account is on v1 / not yet rotated to v2+)
+      // Permanent Version 1 structured card (always remains valid for lifetime for this account)
       if (scanned.v === 1 && targetProfile) {
         if (
           targetProfile.rikzenId === scanned.rikzenId &&
@@ -779,16 +819,6 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
               rikzenId: targetProfile.rikzenId,
               canUnlock: false,
               message: 'This account is currently locked.',
-            };
-          }
-          if (targetProfile.qrLookupId && (targetProfile.qrVersion || 1) >= 2) {
-            return {
-              status: 'revoked',
-              rikzenId: targetProfile.rikzenId,
-              qrVersion: 1,
-              canUnlock: false,
-              message:
-                'An older v1 card was scanned. Please scan your latest regenerated Digital ID Card.',
             };
           }
           return {
@@ -1043,6 +1073,8 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const mek = await generateMasterEncryptionKey();
       const wrappedMek = await wrapMasterKeyWithPassphrase(mek, params.recoveryKey);
 
+      const qrLookupId = await computeQrLookupId(params.rikzenId, params.qrSecretToken);
+
       const userProfile: UserProfile = {
         userId: uid,
         rikzenId: params.rikzenId,
@@ -1054,6 +1086,10 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
         pinSalt,
         recoveryHash,
         recoverySalt,
+        qrCredentialHash: qrLookupId,
+        qrCredentialSalt: params.qrSecretToken,
+        qrVersion: 1,
+        qrLookupId,
         vaultConfigured: false,
         vaultKeyWrapped: '',
         vaultKeyIv: '',
@@ -1079,7 +1115,6 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updatedAt: serverTimestamp(),
       });
 
-      const qrLookupId = await computeQrLookupId(params.rikzenId, params.qrSecretToken);
       await setDoc(doc(db, 'qr_credentials', qrLookupId), {
         userId: uid,
         rikzenId: params.rikzenId,
@@ -1106,25 +1141,12 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updatedAt: serverTimestamp(),
       });
 
-      const enrichedProfile: UserProfile = {
-        ...userProfile,
-        qrCredentialHash: qrLookupId,
-        qrVersion: 1,
-        qrLookupId,
-      };
-
-      await setDoc(doc(db, 'users', uid), {
-        qrCredentialHash: qrLookupId,
-        qrVersion: 1,
-        qrLookupId,
-      }, { merge: true });
-
-      await logSecurityEvent('account_created', `Registered RIKZEN ID ${params.rikzenId}`);
-      setProfile(enrichedProfile);
-      setOnboardingCardPreview(enrichedProfile);
+      await logSecurityEvent('account_created', `Registered Lifetime RIKZEN ID ${params.rikzenId}`);
+      setProfile(userProfile);
+      setOnboardingCardPreview(userProfile);
       setIsLocked(false);
-      pushToast('success', 'RIKZEN SAFE account created successfully!');
-      return enrichedProfile;
+      pushToast('success', 'RIKZEN SAFE account created with your permanent lifetime Digital ID!');
+      return userProfile;
     },
     [currentDeviceKey, logSecurityEvent, pushToast]
   );
@@ -1132,56 +1154,6 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const dismissOnboardingCardPreview = useCallback(() => {
     setOnboardingCardPreview(null);
   }, []);
-
-  const regenerateDigitalIdCard = useCallback(async (): Promise<string> => {
-    if (!profile) throw new Error('Profile not loaded');
-    const uid = auth.currentUser?.uid;
-    if (!uid) throw new Error('Not signed in');
-
-    const nextVersion = (profile.qrVersion || 1) + 1;
-    const newSecret = generateQrSecretToken();
-    const newLookupId = await computeQrLookupId(profile.rikzenId, newSecret);
-    const issuedAt = new Date().toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
-
-    if (profile.qrLookupId) {
-      try {
-        await updateDoc(doc(db, 'qr_credentials', profile.qrLookupId), {
-          status: 'revoked',
-          updatedAt: serverTimestamp(),
-        });
-      } catch {
-        // Ignore if old lookup not found
-      }
-    }
-
-    await setDoc(doc(db, 'qr_credentials', newLookupId), {
-      userId: uid,
-      rikzenId: profile.rikzenId,
-      qrVersion: nextVersion,
-      status: 'active',
-      issuedAt,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    await updateDoc(doc(db, 'users', uid), {
-      qrVersion: nextVersion,
-      qrLookupId: newLookupId,
-      updatedAt: serverTimestamp(),
-    });
-
-    saveLocalQrSecret(profile.rikzenId, nextVersion, newSecret);
-    setActiveQrSecret(newSecret);
-    setProfile((prev) => (prev ? { ...prev, qrVersion: nextVersion, qrLookupId: newLookupId } : null));
-
-    await logSecurityEvent('qr_regenerated', `Upgraded to Card Version ${nextVersion}`);
-    pushToast('success', `Digital ID Card updated to v${nextVersion}. Previous QR revoked.`);
-    return newSecret;
-  }, [profile, logSecurityEvent, pushToast]);
 
   const updateProfileInfo = useCallback(
     async (input: { fullName: string; mobile: string; photoDataUrl: string }) => {
@@ -2209,7 +2181,6 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       verifyAndLoginWithQr,
       logout,
       completeOnboarding,
-      regenerateDigitalIdCard,
       updateProfileInfo,
       updateSettings,
       enableBiometricAuth,
@@ -2277,7 +2248,6 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       verifyAndLoginWithQr,
       logout,
       completeOnboarding,
-      regenerateDigitalIdCard,
       updateProfileInfo,
       updateSettings,
       enableBiometricAuth,

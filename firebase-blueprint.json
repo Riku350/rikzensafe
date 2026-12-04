@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Authenticated user profile, RIKZEN SAFE ID, secure QR credential verifier, recovery verifier, wrapped AES-256 vault master key, and optional biometric preference.",
+      "description": "Authenticated user profile, RIKZEN SAFE ID, lifetime-fixed QR credential token & verifier, recovery verifier, wrapped AES-256 vault master key, and optional biometric preference.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -61,7 +61,7 @@
     },
     "QrCredential": {
       "title": "QrCredential",
-      "description": "Non-enumerable cryptographic QR verification record keyed by SHA-256(rikzenId + 128-bit QR secret). Contains zero PII, financial records, or vault secrets.",
+      "description": "Lifetime-immutable, non-enumerable cryptographic QR verification record keyed by SHA-256(rikzenId + permanent QR token). Contains zero PII, financial records, or vault secrets.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },

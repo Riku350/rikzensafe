@@ -50,7 +50,14 @@ export function buildQrIdentityPayload(
   profile: UserProfile,
   qrSecretToken?: string | null
 ): string {
-  const secret = qrSecretToken ?? getLocalQrSecret(profile.rikzenId, profile.qrVersion || 1);
+  const cloudSecret =
+    profile.qrCredentialSalt && profile.qrCredentialSalt.trim().length >= 16
+      ? profile.qrCredentialSalt.trim()
+      : null;
+  const providedSecret =
+    qrSecretToken && qrSecretToken.trim().length >= 16 ? qrSecretToken.trim() : null;
+  const secret =
+    cloudSecret ?? providedSecret ?? getLocalQrSecret(profile.rikzenId, profile.qrVersion || 1);
   if (secret) {
     return JSON.stringify({
       app: 'RIKZEN_SAFE',
@@ -277,7 +284,7 @@ export async function renderIdCardCanvas(
     ctx.fillText(profile.rikzenId, width - 48, 66);
     ctx.fillStyle = '#64748B';
     ctx.font = '500 14px Inter, system-ui, sans-serif';
-    ctx.fillText(`Issued ${profile.issuedAt}  ·  v${profile.qrVersion || 1}`, width - 48, 92);
+    ctx.fillText(`Issued ${profile.issuedAt}  ·  Lifetime ID`, width - 48, 92);
     ctx.textAlign = 'left';
 
     ctx.strokeStyle = '#E5EAF1';
@@ -532,7 +539,7 @@ export async function downloadIdCardPdf(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.text(
-    `${profile.fullName} · ID: ${profile.rikzenId} · Card v${profile.qrVersion || 1} · Exact 85.6mm × 54mm Wallet Size`,
+    `${profile.fullName} · ID: ${profile.rikzenId} · Lifetime Fixed QR · Exact 85.6mm × 54mm Wallet Size`,
     pageW / 2,
     29,
     { align: 'center' }

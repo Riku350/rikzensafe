@@ -209,7 +209,7 @@ export const AuthOnboarding: React.FC = () => {
 
             <div className="pt-2 text-center">
               <p className="text-xs text-[#64748B]">
-                Protected by client-side AES-256-GCM encryption & revocable digital ID cards.
+                Protected by client-side AES-256-GCM encryption &amp; lifetime fixed Digital ID cards.
               </p>
             </div>
           </div>
