@@ -376,61 +376,87 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [biometricSupported, setBiometricSupported] = useState(false);
   const [activeQrSecret, setActiveQrSecret] = useState<string | null>(null);
   const [onboardingCardPreview, setOnboardingCardPreview] = useState<UserProfile | null>(null);
-  const [isLocked, setIsLocked] = useState<boolean>(() => {
-    const lastActive = sessionStorage.getItem('rikzen_last_active');
-    if (!lastActive) return true;
-    const elapsedMinutes = (Date.now() - Number(lastActive)) / 60000;
-    return elapsedMinutes > 10;
-  });
+  // Strict in-memory lock: ALWAYS starts locked on every load/refresh/new tab.
+  // Never trusts sessionStorage/localStorage to auto-unlock; only explicit QR verification can unlock.
+  const [isLocked, setIsLocked] = useState<boolean>(true);
+  const lastActivityRef = useRef<number>(Date.now());
+  const backgroundAtRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    if (!settings) return;
-    const lastActive = sessionStorage.getItem('rikzen_last_active');
-    if (!lastActive) {
-      setIsLocked(true);
-      return;
+  const clearLegacyLockStorage = useCallback(() => {
+    try {
+      sessionStorage.removeItem('rikzen_last_active');
+      sessionStorage.removeItem('rikzen_bg_time');
+    } catch {
+      // Ignore storage access restrictions
     }
-    const elapsedMinutes = (Date.now() - Number(lastActive)) / 60000;
-    const limitMinutes = settings.autoLockMinutes ?? 10;
-    if (limitMinutes === 0 || elapsedMinutes >= limitMinutes) {
-      setIsLocked(true);
-    } else {
-      setIsLocked(false);
-    }
-  }, [settings?.autoLockMinutes]);
+  }, []);
 
+  // Purge any legacy sessionStorage timestamps on mount so refresh can never bypass lock
   useEffect(() => {
-    const updateActivity = () => {
-      sessionStorage.setItem('rikzen_last_active', String(Date.now()));
+    clearLegacyLockStorage();
+  }, [clearLegacyLockStorage]);
+
+  const lockApp = useCallback(() => {
+    setVaultMek(null);
+    setIsLocked(true);
+    backgroundAtRef.current = null;
+    clearLegacyLockStorage();
+  }, [clearLegacyLockStorage]);
+
+  // Auto-lock inactivity & background guard — ONLY runs while unlocked and can ONLY lock (never unlock).
+  useEffect(() => {
+    if (isLocked) return;
+
+    lastActivityRef.current = Date.now();
+    backgroundAtRef.current = null;
+
+    const markActivity = () => {
+      lastActivityRef.current = Date.now();
     };
 
     const handleVisibilityChange = () => {
+      const limitMinutes = settings?.autoLockMinutes ?? 10;
       if (document.visibilityState === 'hidden') {
-        sessionStorage.setItem('rikzen_bg_time', String(Date.now()));
+        backgroundAtRef.current = Date.now();
+        if (limitMinutes === 0 || settings?.lockOnBackground) {
+          lockApp();
+        }
       } else if (document.visibilityState === 'visible') {
-        const bgTime = Number(sessionStorage.getItem('rikzen_bg_time') || Date.now());
+        const bgTime = backgroundAtRef.current ?? lastActivityRef.current;
         const elapsedMinutes = (Date.now() - bgTime) / 60000;
-        const limitMinutes = settings?.autoLockMinutes ?? 10;
         if (limitMinutes === 0 || elapsedMinutes >= limitMinutes) {
-          setIsLocked(true);
+          lockApp();
         } else {
-          sessionStorage.setItem('rikzen_last_active', String(Date.now()));
+          backgroundAtRef.current = null;
+          lastActivityRef.current = Date.now();
         }
       }
     };
 
-    window.addEventListener('mousemove', updateActivity, { passive: true });
-    window.addEventListener('keydown', updateActivity, { passive: true });
-    window.addEventListener('touchstart', updateActivity, { passive: true });
+    const inactivityTimer = window.setInterval(() => {
+      const limitMinutes = settings?.autoLockMinutes ?? 10;
+      if (limitMinutes <= 0) return;
+      const idleMinutes = (Date.now() - lastActivityRef.current) / 60000;
+      if (idleMinutes >= limitMinutes) {
+        lockApp();
+      }
+    }, 10000);
+
+    window.addEventListener('mousemove', markActivity, { passive: true });
+    window.addEventListener('keydown', markActivity, { passive: true });
+    window.addEventListener('touchstart', markActivity, { passive: true });
+    window.addEventListener('pointerdown', markActivity, { passive: true });
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
-      window.removeEventListener('mousemove', updateActivity);
-      window.removeEventListener('keydown', updateActivity);
-      window.removeEventListener('touchstart', updateActivity);
+      window.clearInterval(inactivityTimer);
+      window.removeEventListener('mousemove', markActivity);
+      window.removeEventListener('keydown', markActivity);
+      window.removeEventListener('touchstart', markActivity);
+      window.removeEventListener('pointerdown', markActivity);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [settings?.autoLockMinutes]);
+  }, [isLocked, settings?.autoLockMinutes, settings?.lockOnBackground, lockApp]);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -452,11 +478,6 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
     void isPlatformBiometricSupported().then(setBiometricSupported);
   }, []);
 
-  const lockApp = useCallback(() => {
-    setVaultMek(null);
-    setIsLocked(true);
-  }, []);
-
   useEffect(() => {
     let unsubs: (() => void)[] = [];
 
@@ -475,9 +496,11 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUdharReminders([]);
         setVaultEntries([]);
         setVaultMek(null);
+        setIsLocked(true);
         setProfileLoading(false);
         setAuthReady(true);
         setActiveQrSecret(null);
+        clearLegacyLockStorage();
         return;
       }
 
@@ -973,8 +996,9 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
         saveLocalQrSecret(scanned.rikzenId, scanned.qrVersion || 1, scanned.qrSecretToken);
         setActiveQrSecret(scanned.qrSecretToken);
       }
+      lastActivityRef.current = Date.now();
+      backgroundAtRef.current = null;
       setIsLocked(false);
-      sessionStorage.setItem('rikzen_last_active', String(Date.now()));
       // Log security audit event in background so unlock responds immediately after verification
       void logSecurityEvent('app_unlocked', `Unlocked via Digital ID QR (v${scanned.qrVersion || 1})`);
       return { ok: true };
@@ -1067,8 +1091,9 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       setProfile(loadedProfile);
+      lastActivityRef.current = Date.now();
+      backgroundAtRef.current = null;
       setIsLocked(false);
-      sessionStorage.setItem('rikzen_last_active', String(Date.now()));
       void logSecurityEvent(
         'app_unlocked',
         `Signed in and verified via Digital ID QR (v${scanned.qrVersion || 1})`
@@ -1178,6 +1203,8 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await logSecurityEvent('account_created', `Registered Lifetime RIKZEN ID ${params.rikzenId}`);
       setProfile(userProfile);
       setOnboardingCardPreview(userProfile);
+      lastActivityRef.current = Date.now();
+      backgroundAtRef.current = null;
       setIsLocked(false);
       pushToast('success', 'RIKZEN SAFE account created with your permanent lifetime Digital ID!');
       return userProfile;
@@ -2105,11 +2132,14 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setVaultEntries([]);
       setVaultMek(null);
       setActiveQrSecret(null);
+      setIsLocked(true);
+      backgroundAtRef.current = null;
+      clearLegacyLockStorage();
       pushToast('info', 'Signed out successfully.');
     } catch {
       pushToast('error', 'Logout failed.');
     }
-  }, [pushToast]);
+  }, [pushToast, clearLegacyLockStorage]);
 
   const deleteEntireAccount = useCallback(async () => {
     const u = auth.currentUser;
@@ -2152,11 +2182,13 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setProfile(null);
       setSettings(null);
       setVaultMek(null);
+      setIsLocked(true);
+      clearLegacyLockStorage();
       pushToast('info', 'Account and all data deleted permanently.');
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Failed to delete account. Please re-authenticate.');
     }
-  }, [profile?.qrLookupId, pushToast]);
+  }, [profile?.qrLookupId, pushToast, clearLegacyLockStorage]);
 
   const value = useMemo<SafeContextValue>(
     () => ({

@@ -21,7 +21,13 @@ import { downloadIdCardPng, type ParsedRikzenQr } from '../lib/idCard';
 import type { UserProfile } from '../types';
 
 export const AuthOnboarding: React.FC = () => {
-  const { firebaseUser, startCreateAccountGoogleSignIn, verifyAndLoginWithQr, completeOnboarding } = useSafe();
+  const {
+    firebaseUser,
+    startCreateAccountGoogleSignIn,
+    verifyAndLoginWithQr,
+    completeOnboarding,
+    dismissOnboardingCardPreview,
+  } = useSafe();
 
   const [mode, setMode] = useState<'welcome' | 'new_account_steps' | 'scanning_qr'>('welcome');
   const [loadingGoogle, setLoadingGoogle] = useState(false);
@@ -412,7 +418,7 @@ export const AuthOnboarding: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => window.location.reload()}
+                    onClick={dismissOnboardingCardPreview}
                     className="w-1/2 flex items-center justify-center gap-2 rounded-xl bg-[#2563EB] py-3 text-xs font-semibold text-white hover:bg-[#1D4ED8] transition-colors cursor-pointer shadow-md"
                   >
                     <span>Open Safe</span>
