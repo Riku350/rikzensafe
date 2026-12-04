@@ -354,7 +354,7 @@ export const DigitalIdView: React.FC = () => {
           className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-3 text-xs font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-60 cursor-pointer"
         >
           <Download className="h-4 w-4" />
-          <span>Front PNG</span>
+          <span>PVC Front PNG</span>
         </button>
 
         <button
@@ -364,7 +364,7 @@ export const DigitalIdView: React.FC = () => {
           className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs font-semibold text-[#172033] hover:bg-[#F8FAFC] disabled:opacity-60 cursor-pointer"
         >
           <Download className="h-4 w-4 text-[#2563EB]" />
-          <span>Back PNG</span>
+          <span>PVC Back PNG</span>
         </button>
 
         <button
@@ -374,7 +374,7 @@ export const DigitalIdView: React.FC = () => {
           className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-3 text-xs font-semibold text-[#172033] hover:bg-[#F8FAFC] disabled:opacity-60 cursor-pointer"
         >
           <FileDown className="h-4 w-4 text-[#2563EB]" />
-          <span>ID PDF</span>
+          <span>PVC Print PDF</span>
         </button>
 
         <button

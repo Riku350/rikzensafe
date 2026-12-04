@@ -14,14 +14,18 @@ import {
   WifiOff,
   History,
   Trash2,
+  ZoomIn,
 } from 'lucide-react';
 import { useSafe, type QrVerificationResult } from '../context/SafeContext';
 import { speakHindiWelcome } from '../lib/speech';
 import {
+  applyCameraZoom,
   classifyCameraError,
   createQrFrameDecoder,
   decodeQrFromImageFile,
+  getCameraCapabilities,
   startCameraStream,
+  triggerCameraRefocus,
   type ClassifiedCameraError,
 } from '../lib/qrDecoder';
 
@@ -44,6 +48,7 @@ export const QrScannerView: React.FC = () => {
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraPhotoInputRef = useRef<HTMLInputElement | null>(null);
 
   const [cameraState, setCameraState] = useState<'initializing' | 'ready' | 'error'>('initializing');
   const [cameraError, setCameraError] = useState<ClassifiedCameraError | null>(null);
@@ -51,6 +56,9 @@ export const QrScannerView: React.FC = () => {
   const [cameraRetryKey, setCameraRetryKey] = useState(0);
   const [torchOn, setTorchOn] = useState(false);
   const [hasTorch, setHasTorch] = useState(false);
+  const [hasZoom, setHasZoom] = useState(false);
+  const [zoomLevel, setZoomLevel] = useState(1);
+  const [maxZoom, setMaxZoom] = useState(1);
 
   const [isVerifying, setIsVerifying] = useState(false);
   const [inlineError, setInlineError] = useState<string | null>(null);
@@ -93,6 +101,9 @@ export const QrScannerView: React.FC = () => {
     }
     setTorchOn(false);
     setHasTorch(false);
+    setHasZoom(false);
+    setZoomLevel(1);
+    setMaxZoom(1);
   }, [clearAutoTimers]);
 
   // Clear previous result and resume scanning immediately while keeping camera live
@@ -216,13 +227,11 @@ export const QrScannerView: React.FC = () => {
           await video.play().catch(() => {});
         }
 
-        const track = stream.getVideoTracks()[0];
-        if (track) {
-          const caps = track.getCapabilities?.() as MediaTrackCapabilities & { torch?: boolean };
-          if (caps?.torch) {
-            setHasTorch(true);
-          }
-        }
+        const caps = getCameraCapabilities(stream);
+        setHasTorch(caps.hasTorch);
+        setHasZoom(caps.hasZoom);
+        setMaxZoom(caps.maxZoom);
+        setZoomLevel(caps.currentZoom);
 
         const tick = (timestamp: number) => {
           if (!active) return;
@@ -284,6 +293,16 @@ export const QrScannerView: React.FC = () => {
     }
   };
 
+  const cycleZoom = async () => {
+    const stream = activeStreamRef.current;
+    if (!stream || !hasZoom) return;
+    const steps = [1, 1.5, 2].filter((z) => z <= maxZoom + 0.05);
+    const nextIdx = (steps.findIndex((z) => Math.abs(z - zoomLevel) < 0.2) + 1) % Math.max(1, steps.length);
+    const target = steps[nextIdx] ?? 1;
+    const applied = await applyCameraZoom(stream, target);
+    setZoomLevel(applied);
+  };
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -297,7 +316,7 @@ export const QrScannerView: React.FC = () => {
       } else {
         setIsVerifying(false);
         setInlineError(
-          'No readable QR code was found in that image. Please upload a clear Front RIKZEN Digital ID Card image or screenshot.'
+          'No readable QR code was found in that image. Hold the card steady in good lighting without glare, or upload the downloaded Front PNG.'
         );
       }
     } catch {
@@ -353,7 +372,14 @@ export const QrScannerView: React.FC = () => {
           </div>
 
           {/* Camera Frame (Always mounted so stream never restarts between scans) */}
-          <div className="relative w-full aspect-[4/3] sm:aspect-video max-h-[380px] rounded-2xl bg-[#F8FAFC] border border-[#E5EAF1] overflow-hidden flex items-center justify-center">
+          <div
+            onClick={() => {
+              if (cameraState === 'ready') {
+                void triggerCameraRefocus(activeStreamRef.current);
+              }
+            }}
+            className="relative w-full aspect-[4/3] sm:aspect-video max-h-[380px] rounded-2xl bg-[#F8FAFC] border border-[#E5EAF1] overflow-hidden flex items-center justify-center"
+          >
             <video
               ref={videoRef}
               autoPlay
@@ -370,21 +396,25 @@ export const QrScannerView: React.FC = () => {
                 <Loader2 className="h-7 w-7 animate-spin text-[#2563EB]" />
                 <p className="text-sm font-semibold text-[#172033]">Starting camera...</p>
                 <p className="text-xs text-[#64748B] max-w-xs">
-                  Preferring rear camera automatically for fast RIKZEN ID QR scanning.
+                  Preferring main rear camera automatically for fast PVC &amp; Digital ID scanning.
                 </p>
               </div>
             )}
 
             {/* Active Reticle */}
             {cameraState === 'ready' && !isVerifying && !verifyResult && (
-              <div className="relative z-10 w-[210px] h-[210px] pointer-events-none">
-                <div className="absolute -inset-40 border-[160px] border-[#172033]/35 pointer-events-none" />
-                <div className="absolute top-0 left-0 w-7 h-7 border-t-[3.5px] border-l-[3.5px] border-[#2563EB] rounded-tl-lg" />
-                <div className="absolute top-0 right-0 w-7 h-7 border-t-[3.5px] border-r-[3.5px] border-[#2563EB] rounded-tr-lg" />
-                <div className="absolute bottom-0 left-0 w-7 h-7 border-b-[3.5px] border-l-[3.5px] border-[#2563EB] rounded-bl-lg" />
-                <div className="absolute bottom-0 right-0 w-7 h-7 border-b-[3.5px] border-r-[3.5px] border-[#2563EB] rounded-br-lg" />
-                <div className="w-[190px] mx-auto h-0.5 bg-[#2563EB] shadow-[0_0_10px_rgba(37,99,235,0.85)] rounded-full animate-qr-scan" />
-              </div>
+              <>
+                <div className="relative z-10 w-[210px] h-[210px] pointer-events-none">
+                  <div className="absolute top-0 left-0 w-8 h-8 border-t-[3.5px] border-l-[3.5px] border-[#2563EB] rounded-tl-lg" />
+                  <div className="absolute top-0 right-0 w-8 h-8 border-t-[3.5px] border-r-[3.5px] border-[#2563EB] rounded-tr-lg" />
+                  <div className="absolute bottom-0 left-0 w-8 h-8 border-b-[3.5px] border-l-[3.5px] border-[#2563EB] rounded-bl-lg" />
+                  <div className="absolute bottom-0 right-0 w-8 h-8 border-b-[3.5px] border-r-[3.5px] border-[#2563EB] rounded-br-lg" />
+                  <div className="w-[190px] mx-auto h-0.5 bg-[#2563EB] shadow-[0_0_10px_rgba(37,99,235,0.85)] rounded-full animate-qr-scan" />
+                </div>
+                <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 rounded-full bg-[#172033]/75 px-3 py-1 text-[11px] font-medium text-white whitespace-nowrap pointer-events-none">
+                  Hold PVC card 15–20 cm away · Tap to refocus
+                </div>
+              </>
             )}
 
             {/* Verifying Overlay */}
@@ -462,6 +492,21 @@ export const QrScannerView: React.FC = () => {
                 </button>
               )}
 
+              {hasZoom && cameraState === 'ready' && (
+                <button
+                  type="button"
+                  onClick={() => void cycleZoom()}
+                  className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold border cursor-pointer ${
+                    zoomLevel > 1.1
+                      ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                      : 'bg-white text-[#172033] border-[#E5EAF1] hover:border-[#2563EB]/40'
+                  }`}
+                >
+                  <ZoomIn className="h-4 w-4" />
+                  <span>{zoomLevel.toFixed(1).replace(/\.0$/, '')}× Zoom</span>
+                </button>
+              )}
+
               {hasTorch && cameraState === 'ready' && (
                 <button
                   type="button"
@@ -476,6 +521,15 @@ export const QrScannerView: React.FC = () => {
                   <span>{torchOn ? 'Flashlight On' : 'Flashlight'}</span>
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => cameraPhotoInputRef.current?.click()}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-[#E5EAF1] bg-white px-3.5 text-xs font-semibold text-[#172033] hover:bg-[#F8FAFC] hover:border-[#2563EB]/40 cursor-pointer"
+              >
+                <Camera className="h-4 w-4 text-[#2563EB]" />
+                <span>Take Photo</span>
+              </button>
 
               <button
                 type="button"
@@ -498,6 +552,14 @@ export const QrScannerView: React.FC = () => {
               </button>
             )}
 
+            <input
+              ref={cameraPhotoInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => void handleFileUpload(e)}
+            />
             <input
               ref={fileInputRef}
               type="file"

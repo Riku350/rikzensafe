@@ -14,6 +14,20 @@ export interface ParsedRikzenQr {
 const QR_LOCAL_CACHE_PREFIX = 'rikzen_card_qr_v2_';
 const WEBSITE_QR_ASSET_PATH = '/assets/aistudio/qrcode_rikzensafe.netlify.app_00400403.png';
 
+// Exact CR80 PVC ID Card dimensions (ISO/IEC 7810 ID-1)
+export const PVC_CARD_WIDTH_MM = 85.6;
+export const PVC_CARD_HEIGHT_MM = 54.0;
+// 600 DPI exact print canvas (85.6mm x 54.0mm at 600 DPI = 2022 x 1276 px)
+const PRINT_CANVAS_W = 2022;
+const PRINT_CANVAS_H = 1276;
+const DESIGN_W = 1080;
+const DESIGN_H = 681;
+
+// Exact QR box position in design coordinates (shared between 600 DPI PNG and vector PDF)
+const FRONT_QR_DESIGN_SIZE = 356;
+const FRONT_QR_DESIGN_X = DESIGN_W - 48 - FRONT_QR_DESIGN_SIZE;
+const FRONT_QR_DESIGN_Y = 132;
+
 export function saveLocalQrSecret(rikzenId: string, qrVersion: number, secretToken: string) {
   try {
     window.localStorage.setItem(
@@ -46,6 +60,12 @@ export function clearLocalQrSecret(rikzenId: string) {
   }
 }
 
+/**
+ * Builds an ultra-compact, lifetime-fixed QR payload optimized for physical PVC card printing.
+ * - Uses only immutable account fields (rikzenId + cloud-locked qrCredentialSalt, or immutable uidHint).
+ * - Compact ~41-char string produces a low-density Version 4 (33x33) QR with thick modules (~0.68mm on PVC)
+ *   and Level Q (25%) error correction so laminated/scratched PVC cards scan instantaneously.
+ */
 export function buildQrIdentityPayload(
   profile: UserProfile,
   qrSecretToken?: string | null
@@ -58,23 +78,11 @@ export function buildQrIdentityPayload(
     qrSecretToken && qrSecretToken.trim().length >= 16 ? qrSecretToken.trim() : null;
   const secret =
     cloudSecret ?? providedSecret ?? getLocalQrSecret(profile.rikzenId, profile.qrVersion || 1);
+
   if (secret) {
-    return JSON.stringify({
-      app: 'RIKZEN_SAFE',
-      v: 2,
-      id: profile.rikzenId,
-      ver: profile.qrVersion || 1,
-      k: secret,
-      iss: profile.issuedAt,
-    });
+    return `RKZ2:${profile.rikzenId}:${secret}`;
   }
-  return JSON.stringify({
-    v: 1,
-    type: 'RIKZEN_SAFE_ID',
-    rikzenId: profile.rikzenId,
-    uidHint: profile.userId.slice(0, 8),
-    issuedAt: profile.issuedAt,
-  });
+  return `RKZ1:${profile.rikzenId}:${profile.userId.slice(0, 8)}`;
 }
 
 export type QrClassification =
@@ -96,10 +104,40 @@ export function classifyRawQrCode(raw: string): QrClassification {
     return { kind: 'website_qr', url: trimmed };
   }
 
+  // 1) Compact Lifetime PVC-Optimized Format v2: RKZ2:RKZ-XXXX-XXXX:<secret>
+  const compactV2 = trimmed.match(/^RKZ2:(RKZ-[A-Z0-9]{4}-[A-Z0-9]{4}):([A-Za-z0-9_-]{16,128})$/);
+  if (compactV2 && !compactV2[2].startsWith('fallback_token_')) {
+    return {
+      kind: 'id_credential',
+      parsed: {
+        v: 2,
+        rikzenId: compactV2[1],
+        qrVersion: 1,
+        qrSecretToken: compactV2[2],
+        issuedAt: '',
+      },
+    };
+  }
+
+  // 2) Compact Lifetime PVC-Optimized Format v1: RKZ1:RKZ-XXXX-XXXX:<uidHint>
+  const compactV1 = trimmed.match(/^RKZ1:(RKZ-[A-Z0-9]{4}-[A-Z0-9]{4}):([A-Za-z0-9_-]{6,32})$/);
+  if (compactV1) {
+    return {
+      kind: 'id_credential',
+      parsed: {
+        v: 1,
+        rikzenId: compactV1[1],
+        qrVersion: 1,
+        uidHint: compactV1[2],
+        issuedAt: '',
+      },
+    };
+  }
+
+  // 3) Backward-compatible JSON formats (v2 and v1 cards generated earlier)
   try {
     const parsed = JSON.parse(trimmed) as Record<string, unknown>;
     if (parsed && typeof parsed === 'object') {
-      // Version 2 cryptographic credential (required for active cards)
       if (
         parsed.app === 'RIKZEN_SAFE' &&
         parsed.v === 2 &&
@@ -121,7 +159,6 @@ export function classifyRawQrCode(raw: string): QrClassification {
         };
       }
 
-      // Legacy Version 1 structured ID card payload (only valid if account has not rotated to v2)
       if (
         parsed.type === 'RIKZEN_SAFE_ID' &&
         parsed.v === 1 &&
@@ -166,12 +203,89 @@ export async function generateQrDataUrl(
   return QRCode.toDataURL(payload, {
     width: size,
     margin: 4,
-    errorCorrectionLevel: 'M',
+    errorCorrectionLevel: 'Q',
     color: {
       dark: '#000000',
       light: '#FFFFFF',
     },
   });
+}
+
+/**
+ * Draws a mathematically crisp, integer-pixel-aligned QR code directly onto a 2D canvas.
+ * Eliminates raster downscaling artifacts that break PVC card scanning.
+ */
+function drawCrispQrOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  payload: string,
+  x: number,
+  y: number,
+  boxSize: number
+) {
+  const qr = QRCode.create(payload, { errorCorrectionLevel: 'Q' });
+  const moduleCount = qr.modules.size;
+  const quiet = 4;
+  const totalModules = moduleCount + quiet * 2;
+  const cellPx = Math.max(2, Math.floor(boxSize / totalModules));
+  const actualSize = cellPx * totalModules;
+  const offsetX = Math.round(x + (boxSize - actualSize) / 2);
+  const offsetY = Math.round(y + (boxSize - actualSize) / 2);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(Math.round(x), Math.round(y), Math.round(boxSize), Math.round(boxSize));
+
+  ctx.fillStyle = '#000000';
+  for (let row = 0; row < moduleCount; row++) {
+    for (let col = 0; col < moduleCount; col++) {
+      if (qr.modules.get(row, col)) {
+        ctx.fillRect(
+          offsetX + (col + quiet) * cellPx,
+          offsetY + (row + quiet) * cellPx,
+          cellPx,
+          cellPx
+        );
+      }
+    }
+  }
+}
+
+/**
+ * Draws a true infinite-DPI vector QR code directly onto a jsPDF document (in millimeters).
+ * Guarantees razor-sharp black squares on any thermal/inkjet PVC card printer.
+ */
+function drawVectorQrOnPdf(
+  doc: jsPDF,
+  payload: string,
+  xMm: number,
+  yMm: number,
+  boxSizeMm: number
+) {
+  const qr = QRCode.create(payload, { errorCorrectionLevel: 'Q' });
+  const moduleCount = qr.modules.size;
+  const quiet = 4;
+  const totalModules = moduleCount + quiet * 2;
+  const cellMm = boxSizeMm / totalModules;
+
+  // Pure white backing
+  doc.setFillColor(255, 255, 255);
+  doc.rect(xMm, yMm, boxSizeMm, boxSizeMm, 'F');
+
+  // Vector black modules (with tiny 0.015mm overlap to prevent hairline white seams in PDF viewers)
+  doc.setFillColor(0, 0, 0);
+  const overlap = 0.015;
+  for (let row = 0; row < moduleCount; row++) {
+    for (let col = 0; col < moduleCount; col++) {
+      if (qr.modules.get(row, col)) {
+        doc.rect(
+          xMm + (col + quiet) * cellMm,
+          yMm + (row + quiet) * cellMm,
+          cellMm + overlap,
+          cellMm + overlap,
+          'F'
+        );
+      }
+    }
+  }
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -240,66 +354,72 @@ export async function renderIdCardCanvas(
   side: 'front' | 'back',
   qrSecretToken?: string | null
 ): Promise<HTMLCanvasElement> {
-  const width = 1080;
-  const height = 681;
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  canvas.width = PRINT_CANVAS_W;
+  canvas.height = PRINT_CANVAS_H;
   const ctx = canvas.getContext('2d')!;
 
-  // Card Base with soft gradient / white fill
-  drawRoundedRect(ctx, 0, 0, width, height, 36);
+  const scaleX = PRINT_CANVAS_W / DESIGN_W;
+  const scaleY = PRINT_CANVAS_H / DESIGN_H;
+  const width = DESIGN_W;
+  const height = DESIGN_H;
+
+  ctx.save();
+  ctx.scale(scaleX, scaleY);
+
+  // Card Base with pure white background
+  drawRoundedRect(ctx, 0, 0, width, height, 32);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
   ctx.clip();
 
   // Top header band
   ctx.fillStyle = '#F5F7FA';
-  ctx.fillRect(0, 0, width, 118);
+  ctx.fillRect(0, 0, width, 116);
 
   // Double border
-  drawRoundedRect(ctx, 14, 14, width - 28, height - 28, 28);
+  drawRoundedRect(ctx, 14, 14, width - 28, height - 28, 26);
   ctx.strokeStyle = '#2563EB';
   ctx.lineWidth = 2.5;
   ctx.stroke();
 
-  drawRoundedRect(ctx, 22, 22, width - 44, height - 44, 22);
+  drawRoundedRect(ctx, 22, 22, width - 44, height - 44, 20);
   ctx.strokeStyle = 'rgba(197, 163, 74, 0.55)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
   if (side === 'front') {
     // Top Brand Header
-    drawShieldEmblem(ctx, 48, 34, 56);
+    drawShieldEmblem(ctx, 48, 32, 56);
     ctx.fillStyle = '#172033';
     ctx.font = '700 30px Inter, system-ui, sans-serif';
-    ctx.fillText('RIKZEN SAFE', 118, 66);
+    ctx.fillText('RIKZEN SAFE', 118, 64);
     ctx.fillStyle = '#64748B';
     ctx.font = '500 15px Inter, system-ui, sans-serif';
-    ctx.fillText('Personal Digital Identity Card', 118, 92);
+    ctx.fillText('Personal Digital Identity Card', 118, 90);
 
     ctx.fillStyle = '#C5A34A';
     ctx.font = '700 22px monospace';
     ctx.textAlign = 'right';
-    ctx.fillText(profile.rikzenId, width - 48, 66);
+    ctx.fillText(profile.rikzenId, width - 48, 64);
     ctx.fillStyle = '#64748B';
     ctx.font = '500 14px Inter, system-ui, sans-serif';
-    ctx.fillText(`Issued ${profile.issuedAt}  ·  Lifetime ID`, width - 48, 92);
+    ctx.fillText(`Issued ${profile.issuedAt}  ·  Lifetime ID`, width - 48, 90);
     ctx.textAlign = 'left';
 
     ctx.strokeStyle = '#E5EAF1';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(42, 118);
-    ctx.lineTo(width - 42, 118);
+    ctx.moveTo(42, 116);
+    ctx.lineTo(width - 42, 116);
     ctx.stroke();
 
-    // Larger Profile Photo (176x176)
-    const photoX = 52;
-    const photoY = 146;
-    const photoSize = 176;
+    // Profile Photo (172x172)
+    const photoX = 48;
+    const photoY = 148;
+    const photoSize = 172;
     ctx.save();
-    drawRoundedRect(ctx, photoX, photoY, photoSize, photoSize, 28);
+    drawRoundedRect(ctx, photoX, photoY, photoSize, photoSize, 26);
     ctx.fillStyle = '#F5F7FA';
     ctx.fill();
     ctx.clip();
@@ -311,78 +431,87 @@ export async function renderIdCardCanvas(
         ctx.fillStyle = '#2563EB';
         ctx.font = '700 68px Inter, system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(profile.fullName.charAt(0).toUpperCase(), photoX + photoSize / 2, photoY + 110);
+        ctx.fillText(
+          profile.fullName.charAt(0).toUpperCase(),
+          photoX + photoSize / 2,
+          photoY + 110
+        );
         ctx.textAlign = 'left';
       }
     } else {
       ctx.fillStyle = '#2563EB';
       ctx.font = '700 68px Inter, system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(profile.fullName.charAt(0).toUpperCase(), photoX + photoSize / 2, photoY + 110);
+      ctx.fillText(
+        profile.fullName.charAt(0).toUpperCase(),
+        photoX + photoSize / 2,
+        photoY + 110
+      );
       ctx.textAlign = 'left';
     }
     ctx.restore();
-    drawRoundedRect(ctx, photoX, photoY, photoSize, photoSize, 28);
+    drawRoundedRect(ctx, photoX, photoY, photoSize, photoSize, 26);
     ctx.strokeStyle = '#C5A34A';
     ctx.lineWidth = 3;
     ctx.stroke();
 
-    // Cardholder Info (Larger Typography)
+    // Cardholder Info
     ctx.fillStyle = '#64748B';
     ctx.font = '600 13px Inter, system-ui, sans-serif';
-    ctx.fillText('CARDHOLDER NAME', 250, 156);
+    ctx.fillText('CARDHOLDER NAME', 240, 158);
     ctx.fillStyle = '#172033';
-    ctx.font = '700 36px Inter, system-ui, sans-serif';
-    ctx.fillText(profile.fullName.slice(0, 22), 250, 198);
+    ctx.font = '700 34px Inter, system-ui, sans-serif';
+    ctx.fillText(profile.fullName.slice(0, 22), 240, 198);
 
     ctx.fillStyle = '#64748B';
     ctx.font = '600 13px Inter, system-ui, sans-serif';
-    ctx.fillText('MOBILE NUMBER', 250, 242);
+    ctx.fillText('MOBILE NUMBER', 240, 244);
     ctx.fillStyle = '#2563EB';
     ctx.font = '700 24px monospace';
-    ctx.fillText(profile.mobile || '+91 98765 43210', 250, 274);
+    ctx.fillText(profile.mobile || 'Not provided', 240, 276);
 
     ctx.fillStyle = '#64748B';
     ctx.font = '600 13px Inter, system-ui, sans-serif';
-    ctx.fillText('RIKZEN SAFE ID', 250, 318);
+    ctx.fillText('RIKZEN SAFE ID', 240, 320);
     ctx.fillStyle = '#C5A34A';
-    ctx.font = '700 26px monospace';
-    ctx.fillText(profile.rikzenId, 250, 350);
+    ctx.font = '700 25px monospace';
+    ctx.fillText(profile.rikzenId, 240, 352);
 
     ctx.fillStyle = '#64748B';
     ctx.font = '600 13px Inter, system-ui, sans-serif';
-    ctx.fillText('ISSUED ON', 250, 392);
+    ctx.fillText('ISSUED ON', 240, 396);
     ctx.fillStyle = '#172033';
     ctx.font = '700 20px monospace';
-    ctx.fillText(profile.issuedAt, 250, 420);
+    ctx.fillText(profile.issuedAt, 240, 424);
 
-    // RIGHT COLUMN: LARGE SECURE UNLOCK QR CODE
-    const qrSize = 340;
-    const qrX = width - 52 - qrSize;
-    const qrY = 135;
-    const qrDataUrl = await generateQrDataUrl(profile, 512, qrSecretToken);
-    const qrImg = await loadImage(qrDataUrl);
-
-    drawRoundedRect(ctx, qrX - 10, qrY - 10, qrSize + 20, qrSize + 20, 20);
+    // QR frame border (QR itself is drawn after ctx.restore() in native 600 DPI integer pixels!)
+    drawRoundedRect(
+      ctx,
+      FRONT_QR_DESIGN_X - 8,
+      FRONT_QR_DESIGN_Y - 8,
+      FRONT_QR_DESIGN_SIZE + 16,
+      FRONT_QR_DESIGN_SIZE + 16,
+      18
+    );
     ctx.fillStyle = '#FFFFFF';
     ctx.fill();
-    ctx.strokeStyle = '#E5EAF1';
+    ctx.strokeStyle = '#CBD5E1';
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(qrImg, qrX, qrY, qrSize, qrSize);
-    ctx.imageSmoothingEnabled = true;
-
     ctx.fillStyle = '#2563EB';
-    ctx.font = '700 14px Inter, system-ui, sans-serif';
+    ctx.font = '700 15px Inter, system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('Scan to Unlock App', qrX + qrSize / 2, qrY + qrSize + 28);
+    ctx.fillText(
+      'Scan to Unlock App',
+      FRONT_QR_DESIGN_X + FRONT_QR_DESIGN_SIZE / 2,
+      FRONT_QR_DESIGN_Y + FRONT_QR_DESIGN_SIZE + 30
+    );
     ctx.textAlign = 'left';
 
     // Bottom Footer Strip: Verified User Badge + Authorized Signature
     ctx.fillStyle = '#FEF3C7';
-    drawRoundedRect(ctx, 48, height - 70, 160, 42, 12);
+    drawRoundedRect(ctx, 48, height - 70, 174, 42, 12);
     ctx.fill();
     ctx.strokeStyle = '#FCD34D';
     ctx.lineWidth = 1.5;
@@ -390,33 +519,44 @@ export async function renderIdCardCanvas(
 
     ctx.fillStyle = '#92400E';
     ctx.font = '700 14px Inter, system-ui, sans-serif';
-    ctx.fillText('✔ Verified User', 64, height - 44);
+    ctx.fillText('✔ Verified Member', 62, height - 44);
 
     ctx.fillStyle = '#172033';
     ctx.font = '700 24px cursive';
     ctx.textAlign = 'center';
-    ctx.fillText(profile.fullName, width / 2 + 30, height - 48);
+    ctx.fillText(profile.fullName, width / 2 - 20, height - 48);
     ctx.font = '500 11px Inter, system-ui, sans-serif';
     ctx.fillStyle = '#64748B';
-    ctx.fillText('Authorized Signature', width / 2 + 30, height - 30);
+    ctx.fillText('Authorized Signature', width / 2 - 20, height - 30);
     ctx.textAlign = 'left';
+
+    // Restore scale and draw the QR code at native 600 DPI exact integer pixels!
+    ctx.restore();
+    const payload = buildQrIdentityPayload(profile, qrSecretToken);
+    drawCrispQrOnCanvas(
+      ctx,
+      payload,
+      FRONT_QR_DESIGN_X * scaleX,
+      FRONT_QR_DESIGN_Y * scaleY,
+      FRONT_QR_DESIGN_SIZE * scaleX
+    );
   } else {
     // BACK SIDE: OFFICIAL WEBSITE QR CODE + BRANDING + TAGLINE
-    drawShieldEmblem(ctx, 48, 34, 52);
+    drawShieldEmblem(ctx, 48, 32, 52);
     ctx.fillStyle = '#172033';
     ctx.font = '700 26px Inter, system-ui, sans-serif';
-    ctx.fillText('RIKZEN SAFE', 114, 62);
+    ctx.fillText('RIKZEN SAFE', 114, 60);
     ctx.fillStyle = '#2563EB';
     ctx.font = '600 14px Inter, system-ui, sans-serif';
-    ctx.fillText('Digital Identity Card', 114, 85);
+    ctx.fillText('Digital Identity Card', 114, 83);
 
     ctx.fillStyle = '#C5A34A';
     ctx.font = '700 18px monospace';
     ctx.textAlign = 'right';
-    ctx.fillText(profile.rikzenId, width - 48, 62);
+    ctx.fillText(profile.rikzenId, width - 48, 60);
     ctx.fillStyle = '#64748B';
     ctx.font = '500 13px Inter, system-ui, sans-serif';
-    ctx.fillText(profile.fullName, width - 48, 85);
+    ctx.fillText(profile.fullName, width - 48, 83);
     ctx.textAlign = 'left';
 
     ctx.strokeStyle = '#E5EAF1';
@@ -433,7 +573,8 @@ export async function renderIdCardCanvas(
 
     ctx.fillStyle = '#475569';
     ctx.font = '500 16px Inter, system-ui, sans-serif';
-    const descText = 'Your personal digital safe for managing important records, accounts and personal information securely.';
+    const descText =
+      'Your personal digital safe for managing important records, accounts and personal information securely.';
     const words = descText.split(' ');
     let line = '';
     let lineY = 190;
@@ -455,13 +596,13 @@ export async function renderIdCardCanvas(
 
     ctx.fillStyle = '#64748B';
     ctx.font = '12px monospace';
-    ctx.fillText('Developed With : Google AI Studio | AI Model : Gemini', 52, lineY + 70);
-    ctx.fillText('Prompt Source : ChatGPT', 52, lineY + 90);
+    ctx.fillText('PVC Print Size : CR80 (85.6mm × 54mm) · 600 DPI', 52, lineY + 70);
+    ctx.fillText('Card Validity : Lifetime Permanent QR', 52, lineY + 90);
 
-    // RIGHT COLUMN: EXACT UPLOADED WEBSITE QR IMAGE
+    // RIGHT COLUMN: OFFICIAL WEBSITE QR IMAGE
     const qrSize = 340;
     const qrX = width - 52 - qrSize;
-    const qrY = 125;
+    const qrY = 128;
 
     drawRoundedRect(ctx, qrX - 10, qrY - 10, qrSize + 20, qrSize + 20, 20);
     ctx.fillStyle = '#FFFFFF';
@@ -472,9 +613,8 @@ export async function renderIdCardCanvas(
 
     try {
       const websiteQrImg = await loadImage(WEBSITE_QR_ASSET_PATH);
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(websiteQrImg, qrX, qrY, qrSize, qrSize);
       ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(websiteQrImg, qrX, qrY, qrSize, qrSize);
     } catch {
       ctx.fillStyle = '#172033';
       ctx.font = '16px Inter';
@@ -497,6 +637,8 @@ export async function renderIdCardCanvas(
     ctx.textAlign = 'right';
     ctx.fillText('Secure • Smart • Reliable', width - 42, height - 33);
     ctx.textAlign = 'left';
+
+    ctx.restore();
   }
 
   return canvas;
@@ -511,10 +653,29 @@ export async function downloadIdCardPng(
   const dataUrl = canvas.toDataURL('image/png');
   const a = document.createElement('a');
   a.href = dataUrl;
-  a.download = `RIKZEN-SAFE-ID-${profile.rikzenId}-${side}.png`;
+  a.download = `RIKZEN-SAFE-PVC-${profile.rikzenId}-${side}-600dpi.png`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
+}
+
+function drawCropMarks(doc: jsPDF, x: number, y: number, w: number, h: number) {
+  doc.setDrawColor(148, 163, 184);
+  doc.setLineWidth(0.2);
+  const m = 3.5;
+  const gap = 1.5;
+  // Top-left
+  doc.line(x - gap - m, y, x - gap, y);
+  doc.line(x, y - gap - m, x, y - gap);
+  // Top-right
+  doc.line(x + w + gap, y, x + w + gap + m, y);
+  doc.line(x + w, y - gap - m, x + w, y - gap);
+  // Bottom-left
+  doc.line(x - gap - m, y + h, x - gap, y + h);
+  doc.line(x, y + h + gap, x, y + h + gap + m);
+  // Bottom-right
+  doc.line(x + w + gap, y + h, x + w + gap + m, y + h);
+  doc.line(x + w, y + h + gap, x + w, y + h + gap + m);
 }
 
 export async function downloadIdCardPdf(
@@ -523,6 +684,7 @@ export async function downloadIdCardPdf(
 ) {
   const frontCanvas = await renderIdCardCanvas(profile, 'front', qrSecretToken);
   const backCanvas = await renderIdCardCanvas(profile, 'back', qrSecretToken);
+  const payload = buildQrIdentityPayload(profile, qrSecretToken);
 
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
   const pageW = doc.internal.pageSize.getWidth();
@@ -532,33 +694,74 @@ export async function downloadIdCardPdf(
 
   doc.setTextColor(23, 32, 51);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  doc.text('RIKZEN SAFE — Digital Identity Card', pageW / 2, 22, { align: 'center' });
+  doc.setFontSize(15);
+  doc.text('RIKZEN SAFE — PVC Print-Ready Digital ID Card', pageW / 2, 20, { align: 'center' });
 
   doc.setTextColor(100, 116, 139);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
+  doc.setFontSize(9);
   doc.text(
-    `${profile.fullName} · ID: ${profile.rikzenId} · Lifetime Fixed QR · Exact 85.6mm × 54mm Wallet Size`,
+    `${profile.fullName} · ID: ${profile.rikzenId} · Exact CR80 PVC Size (85.6mm × 54mm) · Lifetime Fixed Vector QR`,
     pageW / 2,
-    29,
+    27,
     { align: 'center' }
   );
 
-  const cardW = 140;
-  const cardH = Number(((54 / 85.6) * cardW).toFixed(2));
+  // Exact 1:1 CR80 PVC Card Size (85.6mm × 54mm) — print at 100% Actual Size with ZERO scaling
+  const cardW = PVC_CARD_WIDTH_MM;
+  const cardH = PVC_CARD_HEIGHT_MM;
   const x = (pageW - cardW) / 2;
 
+  const frontY = 44;
   doc.setTextColor(37, 99, 235);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.text('FRONT SIDE (App Unlock QR)', x, 42);
-  doc.addImage(frontCanvas.toDataURL('image/png'), 'PNG', x, 45, cardW, cardH);
+  doc.setFontSize(9);
+  doc.text('FRONT SIDE — CR80 PVC (85.6mm × 54mm) · Vector Unlock QR', pageW / 2, frontY - 4, {
+    align: 'center',
+  });
+  doc.addImage(frontCanvas.toDataURL('image/png'), 'PNG', x, frontY, cardW, cardH);
 
-  doc.text('BACK SIDE (Official Website QR)', x, 58 + cardH);
-  doc.addImage(backCanvas.toDataURL('image/png'), 'PNG', x, 61 + cardH, cardW, cardH);
+  // Overlay TRUE INFINITE-DPI VECTOR QR on top of Front Card for crystal-clear PVC thermal/inkjet printing!
+  const qrXmm = x + (FRONT_QR_DESIGN_X / DESIGN_W) * cardW;
+  const qrYmm = frontY + (FRONT_QR_DESIGN_Y / DESIGN_H) * cardH;
+  const qrSizeMm = (FRONT_QR_DESIGN_SIZE / DESIGN_W) * cardW;
+  drawVectorQrOnPdf(doc, payload, qrXmm, qrYmm, qrSizeMm);
+  drawCropMarks(doc, x, frontY, cardW, cardH);
 
-  doc.save(`RIKZEN-SAFE-ID-${profile.rikzenId}.pdf`);
+  const backY = frontY + cardH + 26;
+  doc.setTextColor(37, 99, 235);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text('BACK SIDE — CR80 PVC (85.6mm × 54mm) · Official Website QR', pageW / 2, backY - 4, {
+    align: 'center',
+  });
+  doc.addImage(backCanvas.toDataURL('image/png'), 'PNG', x, backY, cardW, cardH);
+  drawCropMarks(doc, x, backY, cardW, cardH);
+
+  // Print Shop Instructions Box
+  const noteY = backY + cardH + 18;
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(229, 234, 241);
+  doc.roundedRect(24, noteY, pageW - 48, 24, 3, 3, 'FD');
+  doc.setTextColor(23, 32, 51);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.text('PVC Card Print Instructions (Important for Best QR Scanning):', 30, noteY + 7);
+  doc.setTextColor(71, 85, 105);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.text(
+    '1. Print at 100% Actual Size (Do Not Fit-to-Page / Do Not Shrink) on CR80 85.6mm × 54mm PVC.',
+    30,
+    noteY + 13
+  );
+  doc.text(
+    '2. Matte or light gloss lamination recommended. Front QR is pure vector black with 25% scratch recovery.',
+    30,
+    noteY + 19
+  );
+
+  doc.save(`RIKZEN-SAFE-PVC-ID-${profile.rikzenId}.pdf`);
 }
 
 export async function shareIdCardSafe(
@@ -571,7 +774,9 @@ export async function shareIdCardSafe(
     const canvas = await renderIdCardCanvas(profile, 'front', qrSecretToken);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
     if (blob && navigator.share) {
-      const file = new File([blob], `RIKZEN-ID-${profile.rikzenId}.png`, { type: 'image/png' });
+      const file = new File([blob], `RIKZEN-PVC-ID-${profile.rikzenId}.png`, {
+        type: 'image/png',
+      });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({
           title: `RIKZEN SAFE ID — ${profile.fullName}`,

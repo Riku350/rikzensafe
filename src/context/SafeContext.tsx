@@ -674,7 +674,7 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       uid: string | undefined,
       targetProfile: UserProfile | null
     ): Promise<QrVerificationResult> => {
-      // Version 2 cryptographic verification against Firestore qr_credentials
+      // Version 2 cryptographic verification against cloud-locked profile secret + Firestore qr_credentials
       if (scanned.v === 2 && scanned.qrSecretToken) {
         if (!uid) {
           return {
@@ -682,6 +682,39 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
             rikzenId: scanned.rikzenId,
             canUnlock: false,
             message: 'Please sign in with Google to verify this RIKZEN Digital ID.',
+          };
+        }
+
+        // Fast-path: instant cryptographic match against the authenticated user's cloud-locked lifetime QR token
+        if (
+          targetProfile &&
+          targetProfile.rikzenId === scanned.rikzenId &&
+          targetProfile.qrCredentialSalt &&
+          targetProfile.qrCredentialSalt.trim() === scanned.qrSecretToken.trim()
+        ) {
+          if (targetProfile.accountStatus === 'locked') {
+            return {
+              status: 'revoked',
+              rikzenId: targetProfile.rikzenId,
+              canUnlock: false,
+              message: 'This account is currently locked.',
+            };
+          }
+          saveLocalQrSecret(
+            targetProfile.rikzenId,
+            targetProfile.qrVersion || scanned.qrVersion || 1,
+            scanned.qrSecretToken.trim()
+          );
+          setActiveQrSecret(scanned.qrSecretToken.trim());
+          return {
+            status: 'verified',
+            rikzenId: targetProfile.rikzenId,
+            fullName: targetProfile.fullName,
+            photoDataUrl: targetProfile.photoDataUrl,
+            qrVersion: targetProfile.qrVersion || 1,
+            issuedAt: targetProfile.issuedAt,
+            canUnlock: true,
+            message: `${targetProfile.fullName.split(' ')[0]}, aapki ID confirm ho gayi hai. Welcome to RIKZEN SAFE!`,
           };
         }
 
@@ -811,7 +844,8 @@ export const SafeProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (scanned.v === 1 && targetProfile) {
         if (
           targetProfile.rikzenId === scanned.rikzenId &&
-          scanned.uidHint === targetProfile.userId.slice(0, 8)
+          scanned.uidHint &&
+          scanned.uidHint.toLowerCase() === targetProfile.userId.slice(0, 8).toLowerCase()
         ) {
           if (targetProfile.accountStatus === 'locked') {
             return {
